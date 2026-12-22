@@ -1,0 +1,303 @@
+// SF3-PC-Origin - the translation. The game's text routines are all in X003: one takes a message number, one hands out the
+// message a code at a time, and one draws the character of a code. sh2_enter steps in there. The game's memory keeps the
+// disc's text, and a save the disc's names, so the language can be changed at any time.
+//
+// Codes of ours are 0x4000 and up, which the disc's text never uses: both languages can be on the screen together.
+#include "saturn/sh2.h"
+#include "saturn.h"
+#include "sf3.h"
+#include "text.h"
+#include "state.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <unordered_map>
+#include <vector>
+
+volatile int g_sf3_lang;
+TextGlyph g_text_at[0x80000 / 8];
+
+using Codes = std::vector<uint16_t>;                            // ends with 0
+struct File { std::string name; uint32_t size, crc; std::unordered_map<uint32_t, Codes> own; };
+static std::unordered_map<uint32_t, Codes> g_common;
+static std::vector<File> g_files;
+static std::vector<uint16_t> g_chars;                           // code - 0x4000 -> UTF-16
+static std::vector<uint8_t> g_glyphs, g_strings;                // what the game reads at kLangGlyphs and kLangNames
+static std::map<std::string, uint32_t> g_names;                 // a name as saves have it -> its string's address
+
+static const size_t kRows = g_sf3_scenario == 1 ? 13 : 12;
+
+static Codes parse(const std::string& s, std::unordered_map<uint16_t, uint16_t>& code) {
+    Codes out;
+    for (size_t i = 0; i < s.size();) {
+        uint8_t b = (uint8_t)s[i];
+        if (b == '{') {
+            size_t e = s.find('}', i);
+            if (e == std::string::npos) break;
+            for (size_t p = i + 1; p < e;) {
+                size_t q = s.find(':', p);
+                if (q == std::string::npos || q > e) q = e;
+                out.push_back((uint16_t)std::strtoul(s.substr(p, q - p).c_str(), nullptr, 16));
+                p = q + 1;
+            }
+            i = e + 1;
+            continue;
+        }
+        uint32_t c = b;
+        int more = b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : b >= 0xC0 ? 1 : 0;
+        if (more) c = b & (0x3F >> more);
+        for (++i; more && i < s.size(); --more, ++i) c = c << 6 | ((uint8_t)s[i] & 0x3F);
+        if (c < 0x20 || c > 0xFFFF) continue;
+        if (c < 0x7F) { out.push_back((uint16_t)c); continue; }                 // the disc's code for it is the same
+        auto it = code.find((uint16_t)c);
+        if (it == code.end()) {
+            if (g_chars.size() >= 0x3F00) continue;
+            it = code.emplace((uint16_t)c, (uint16_t)(0x4000 + g_chars.size())).first;
+            g_chars.push_back((uint16_t)c);
+        }
+        out.push_back(it->second);
+    }
+    out.push_back(0);
+    return out;
+}
+
+// Pictures on the disc with writing in them: what the translation changes, put in as the drive reads. In the same way the
+// portraits that were made from the player's own Premium Disc (converter/faces.py), which stand apart from the language.
+volatile int g_sf3_faces;
+static bool g_have_faces;
+bool faces_there() { return g_have_faces; }
+bool cdrom_set_size(const char* path, uint32_t size);            // cdrom.cpp
+struct Picture { std::string path; uint32_t size, crc, fad = 0, now = 0; bool face = false; struct Piece { uint32_t at, n; size_t from; }; std::vector<Piece> pieces; };
+static std::vector<Picture> g_pictures;
+static std::vector<uint8_t> g_picture_data;
+static void pictures_load(const std::string& path, bool faces = false) {
+    std::ifstream in(path, std::ios::binary);
+    std::vector<uint8_t>& d = g_picture_data;
+    size_t o = d.size();
+    d.insert(d.end(), std::istreambuf_iterator<char>(in), {});
+    if (faces) g_have_faces = d.size() > o;
+    auto word = [&] { uint32_t v = 0; if (o + 4 <= d.size()) std::memcpy(&v, &d[o], 4); o += 4; return v; };
+    while (o < d.size()) {
+        Picture p;
+        uint32_t n = word();
+        if (n > 200 || o + n > d.size()) return;
+        p.path.assign((const char*)&d[o], n); o += n;
+        p.size = p.now = word(); if (faces) p.now = word(); p.crc = word(); n = word(); p.face = faces;
+        while (n-- && o < d.size()) { uint32_t at = word(), len = word(); if (o + len > d.size()) return; p.pieces.push_back({at, len, o}); o += len; }
+        g_pictures.push_back(std::move(p));
+    }
+}
+void lang_sector(uint32_t fad, uint8_t* data) {
+    for (Picture& p : g_pictures) {
+        if (!p.fad) {                                           // only if the disc's file is the one that was translated
+            p.fad = ~0u;
+            uint32_t at, size, crc = 0;
+            if (!cdrom_find(p.path.c_str(), &at, &size) || size != p.size) continue;
+            std::vector<uint8_t> file, raw(2352);
+            for (uint32_t i = 0; i < (size + 2047) / 2048; ++i) { if (!cdrom_read_disc(at + i, raw.data())) break; file.insert(file.end(), &raw[16], &raw[16] + 2048); }
+            if (file.size() < size || (crc = sh2_crc32(file.data(), size)) != p.crc) continue;
+            if (p.now > size) cdrom_set_size(p.path.c_str(), p.now);         // longer within its last sector; the disc's own has nothing there
+            p.fad = at;
+        }
+        if (!(p.face ? g_sf3_faces : g_sf3_lang)) continue;
+        if (fad < p.fad || fad - p.fad >= (p.size + 2047) / 2048) continue;
+        uint32_t lo = (fad - p.fad) * 2048, hi = lo + 2048;
+        if (!lo || p.face) sat_trace("%s: ours from +%X", p.path.c_str(), lo);
+        for (const Picture::Piece& q : p.pieces) {
+            uint32_t a = std::max(lo, q.at), b = std::min(hi, q.at + q.n);
+            if (a < b) std::memcpy(data + (a - lo), &g_picture_data[q.from + (a - q.at)], b - a);
+        }
+    }
+}
+
+void faces_load(const std::string& path) { pictures_load(path, true); }
+bool lang_there() { return !g_common.empty(); }
+bool lang_load(const std::string& dir, const std::string& game) {
+    std::ifstream in(dir + game + ".zh-TW.txt", std::ios::binary);
+    if (!in) return false;
+    pictures_load(dir + game + ".pic");
+    std::unordered_map<uint16_t, uint16_t> code;
+    std::unordered_map<uint32_t, Codes>* to = nullptr;
+    bool names = false;
+    std::string line;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == ';') continue;
+        if (line[0] == '[') {
+            std::istringstream s(line.substr(1, line.find(']') - 1));
+            std::string n, crc;
+            uint32_t size = 0;
+            s >> n >> size >> crc;
+            names = n == "names";
+            to = names ? nullptr : &g_common;
+            if (n != "*" && !names) { g_files.push_back({n, size, (uint32_t)std::strtoul(crc.c_str(), nullptr, 16), {}}); to = &g_files.back().own; }
+            continue;
+        }
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        if (to) { (*to)[(uint32_t)std::strtoul(line.c_str(), nullptr, 16)] = parse(line.substr(eq + 1), code); continue; }
+        if (!names) continue;
+        std::string key;
+        for (size_t i = 0; i + 1 < eq; i += 2) key += (char)std::strtoul(line.substr(i, 2).c_str(), nullptr, 16);
+        g_names[key] = kLangNames + (uint32_t)g_strings.size();
+        for (uint16_t c : parse(line.substr(eq + 1), code)) { g_strings.push_back((uint8_t)(c >> 8)); g_strings.push_back((uint8_t)c); }
+    }
+    // the characters: 12 rows of 16 dots, as the disc's own are (scenario 1 reads an empty one more)
+    g_glyphs.assign(g_chars.size() * kRows * 2, 0);
+    std::unordered_map<uint16_t, size_t> at;
+    for (size_t i = 0; i < g_chars.size(); ++i) at[g_chars[i]] = i;
+    std::ifstream f(dir + "font12.bin", std::ios::binary);
+    uint8_t r[26];
+    size_t have = 0;
+    while (f.read((char*)r, 26))
+        if (auto it = at.find((uint16_t)(r[0] << 8 | r[1])); it != at.end()) { std::memcpy(&g_glyphs[it->second * kRows * 2], r + 2, 24); ++have; }
+    std::fprintf(stderr, "language: %zu files, %zu characters (%zu with a pixel form), %zu names\n", g_files.size(), g_chars.size(), have, g_names.size());
+    return lang_there();
+}
+
+uint32_t lang_io_read(uint32_t a, int size) {
+    const std::vector<uint8_t>& v = a >= kLangNames ? g_strings : g_glyphs;
+    uint32_t o = a - (a >= kLangNames ? kLangNames : kLangGlyphs), x = 0;
+    for (int i = 0; i < size; ++i) x = x << 8 | (o + i < v.size() ? v[o + i] : 0);
+    return x;
+}
+
+std::wstring lang_name(const std::string& kept) {
+    std::wstring w;
+    auto it = g_names.find(kept);
+    if (g_sf3_lang && it != g_names.end()) {
+        for (uint32_t a = it->second;; a += 2) {
+            uint32_t c = lang_io_read(a, 2);
+            if (!c) return w;
+            w += (wchar_t)(c >= 0x4000 && c - 0x4000 < g_chars.size() ? g_chars[c - 0x4000] : c);
+        }
+    }
+    for (uint8_t b : kept) w += (wchar_t)(b >= 0xA1 && b <= 0xDF ? 0xFF61 + (b - 0xA1) : b);     // one-byte katakana
+    return w;
+}
+
+// The text file in memory: the game loads one a scene, always to the same place.
+static const File* file_now() {
+    static const File* now;
+    static uint8_t head[64], none = 1;
+    if (!none && !std::memcmp(head, g_wram_l, 64)) return now;
+    std::memcpy(head, g_wram_l, 64);
+    none = 0;
+    now = nullptr;
+    for (const File& f : g_files) if (f.size <= 0x10000 && sh2_crc32(g_wram_l, f.size) == f.crc) { now = &f; break; }
+    if (!now) none = 1;                                         // still loading, perhaps
+    return now;
+}
+
+struct Stream { const uint16_t* p; };                           // null: the disc's own text
+static Stream g_stream[2];                                      // the message being shown; a name or an item inside one
+static const uint16_t kNothing = 0;
+static bool g_plain;                                            // the next name is not to be shown but kept: the disc's own, in its one-byte letters
+
+static void start(int which, uint32_t msg) {
+    g_stream[which].p = nullptr;
+    bool plain = which && g_plain;
+    if (which) g_plain = false;
+    if (!g_sf3_lang || plain) return;
+    const File* f = file_now();
+    if (!f) return;
+    int32_t n = (int32_t)msg;
+    msg = (uint32_t)((n < 0 ? n + 255 : n) >> 8 << 8 | (n & 255));             // as the game takes it apart
+    if (auto it = f->own.find(msg); it != f->own.end()) g_stream[which].p = it->second.data();
+    else if (auto at = g_common.find(msg); at != g_common.end()) g_stream[which].p = at->second.data();
+}
+static bool next(SH2Context& c, int which) {
+    const uint16_t*& p = g_stream[which].p;
+    if (!p) return false;
+    c.r[0] = *p;
+    p = *p ? p + 1 : &kNothing;
+    c.pc = c.pr;
+    SH2_COST(300);                                              // about what the disc's own takes
+    return true;
+}
+
+// In a state file: the rest of each message
+void text_state(State& s) {
+    static Codes rest[2];
+    for (int i = 0; i < 2; ++i) {
+        if (!s.loading) { rest[i].clear(); if (const uint16_t* p = g_stream[i].p) { while (*p) rest[i].push_back(*p++); rest[i].push_back(0); } }
+        s.vec(rest[i]);
+        if (s.loading) g_stream[i].p = rest[i].empty() || rest[i].back() ? nullptr : rest[i].data();
+    }
+}
+
+// Before the instruction at a place listed under "enter" in games/*.json. True: c.pc says where to go on.
+bool sh2_enter(SH2Context& c, uint32_t at) {
+    if (!lang_there()) return false;
+    switch (at) {
+    case 0x060392F0u: start(0, c.r[4]); return false;
+    case 0x06036974u: g_plain = true; return false;             // other programs' way in: they fill in the names of who joins
+    case 0x06039494u: start(1, c.r[4]); return false;
+    case 0x060392CCu: return next(c, 0);
+    case 0x06039470u: return next(c, 1);
+    case 0x06039078u: {                                         // draw a string of one-byte letters: often a name
+        if (!g_sf3_lang) return false;
+        std::string s;
+        for (uint32_t a = c.r[4], b; s.size() < 16 && (b = ld8(a)); ++a) s += (char)b;
+        auto it = g_names.find(s);
+        if (it == g_names.end()) return false;
+        c.r[4] = it->second;
+        c.pc = sf3_at(0x06038F88u);                                     // the same for two-byte ones, with the same arguments
+        return true;
+    }
+    case 0x06039C60u: {                                         // put a string into the message: a name, a number, an item
+        if (!g_sf3_lang) return false;
+        std::string s;
+        for (uint32_t a = c.r[4], b; s.size() < 16 && (b = ld16(a)); a += 2) { if (b > 0xFF) return false; s += (char)b; }
+        auto it = g_names.find(s);
+        if (it != g_names.end()) c.r[4] = it->second;
+        return false;
+    }
+    }
+    return false;
+}
+
+static uint16_t g_drawing;                                      // the character being drawn
+static uint8_t g_drawing_width;
+uint32_t text_sum(const uint8_t* p) {
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < 128; ++i) h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+bool text_hook(SH2Context& c, uint32_t at) {
+    switch (at) {
+    case 0x06038A16u: {                                         // r8 the code, r3 its 12 rows, r5 how wide it is
+        uint32_t code = c.r[8];
+        g_drawing = 0;
+        if (code >= 0x4000 && code - 0x4000 < g_chars.size()) { c.r[3] = kLangGlyphs + (code - 0x4000) * kRows * 2; g_drawing = g_chars[code - 0x4000]; }
+        else if (g_sf3_lang && code > 0x20 && code < 0x7F) g_drawing = (uint16_t)code;
+        g_drawing_width = (uint8_t)c.r[5];
+        return true;
+    }
+    case 0x06038A17u: {                                         // scenario 1: r8 the code, r4 its 13 rows, r2 how wide it is
+        uint32_t code = c.r[8];
+        g_drawing = 0;
+        if (code >= 0x4000 && code - 0x4000 < g_chars.size()) { c.r[4] = kLangGlyphs + (code - 0x4000) * kRows * 2; c.r[2] = 14; g_drawing = g_chars[code - 0x4000]; }
+        else if (g_sf3_lang && code > 0x20 && code < 0x7F) g_drawing = (uint16_t)code;
+        g_drawing_width = (uint8_t)c.r[2];
+        return true;
+    }
+    case 0x06039775u:                                           // scenario 1, measuring a line: r3 how wide the character r7 is
+        if (c.r[7] >= 0x4000 && c.r[7] - 0x4000 < g_chars.size()) c.r[3] = 14;
+        return true;
+    case 0x06038AE4u: case 0x06038AE5u: {                                         // r4 where it goes in VDP1's memory, r2 its 16 x 16 dots
+        uint32_t v = c.r[4] & 0x7FFFFu;
+        uint8_t dots[128];
+        if (!sh2_mem_read(c.r[2], dots, 128)) return true;
+        bool shadow = false;                                    // the game's colours: 1 the letter, 3 the same a dot lower and to the right, 2 and 4 their softened corners
+        for (uint8_t d : dots) shadow |= (d >> 4) == 3 || (d & 15) == 3;
+        g_text_at[v / 8] = {g_drawing, g_drawing_width, (uint8_t)((c.r[at & 1 ? 13 : 14] & 1) | (shadow ? 2 : 0)), text_sum(dots)};
+        return true;
+    }
+    }
+    return false;
+}

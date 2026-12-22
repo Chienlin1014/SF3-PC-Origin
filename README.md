@@ -1,0 +1,117 @@
+# SF3-PC-Origin
+
+把玩家自己的《Shining Force III》三部曲與特典光碟（日文原版光碟或映像檔）轉成 Windows 原生程式。非官方，與 SEGA 無關；不是新作，是讓原本的遊戲能在 PC 上玩。需求見 [REQUIREMENTS.md](REQUIREMENTS.md)，製作過程見 [ROADMAP.md](ROADMAP.md)。
+轉換後的程式碼含有遊戲內容，只留在 `build/`，不可散布。
+
+## 遊玩
+
+玩家請到 [Releases](https://github.com/Chienlin1014/SF3-PC-Origin/releases) 下載壓縮檔，解壓縮後看「使用說明.txt」。
+
+給玩家的版本由 `tools/package.py`（自用可加 `--pictures`，帶入中文標題卡）組成 `dist/SF3-PC-Origin/`，說明在 `docs/player/使用說明.txt`：執行 `SF3-PC-Origin.exe`，每一片用自己的光碟或 .cue 映像檔轉換一次，之後直接開始。
+玩家的電腦不需要開發工具：轉換程式把 SH-2 直接轉成 x64 機器碼（`games/scNjp.sf3`），附帶的 Python 只負責轉換。
+開發時也可以直接執行 `build/scNjp/scNjp.exe`（C++ 版）。設定存在程式旁邊的 `settings.ini`，存檔在 `saves/`（四片共用，特典的特別戰鬥也讀第三部的存檔，進度繼承因此能用），截圖在 `screenshots/`。
+
+| 動作 | 鍵盤 | Xbox 手把 |
+|---|---|---|
+| C 鍵（確定） | C、空白鍵 | A |
+| B 鍵（取消） | X、倒退鍵 | B |
+| A／X／Y／Z 鍵 | Z／A／S／D | X／LT／Y／RT |
+| L／R 鍵 | Q／W | LB／RB |
+| 移動 | 方向鍵 | 十字鍵、左搖桿 |
+| 開始 | Enter | Menu |
+| 切換倍速（最高 1.5×，音樂維持原速） | Tab | 按下右搖桿 |
+| 遊戲內選單 | Esc | 檢視鍵 |
+| 全螢幕／截圖 | F11／F12 | |
+
+都能在視窗上方的選單改。畫面由自己的 GPU 繪圖產生（Direct3D 11，NVIDIA、AMD 皆可），內部解析度預設跟著視窗大小。
+「畫面比例」預設 16:9：左右各多出 54 點，是遊戲真的多畫的場景（`runtime/core/hooks.cpp` 放寬遊戲自己的畫面外篩選），選單與對話框維持原位與原比例；影片、標題這類整頁的圖置中、左右留黑。可隨時切回 4:3，不影響存檔。
+「語言」選單可隨時在繁體中文與日文（原版）之間切換，從下一句話起生效；也能選中文字型：電腦裡的任何字型（預設微軟正黑體，由 GPU 以輸出解析度畫）或原版風格的點陣字，另有「字型加粗」。
+人名在存檔裡一律是原版的日文編碼，兩種語言的存檔完全相同、可以互通；自己取的名字目前只能用取名畫面上的假名、英文與數字。
+「水面修正」預設開啟：原版的船底永遠畫在海面前，看起來像浮在空中；開啟後水面下的部分會沉入海水（`runtime/gpu/water.cpp`，以貼圖內容辨認）。
+存檔位置有兩個：主機記憶體（只容得下 1 份）與記憶卡匣（約 20 份），在教會「記録」時由遊戲詢問，檔案是 `saves/` 裡的 `SF3.bup` 與 `SF3-cart.bup`。
+「數值」選單可在遊戲中調整經驗值、金錢、好感度倍率、升級成長、敵人強度、角色能力與持有金錢；改到進度之前會先把存檔備份到 `saves/backup/`。
+
+### 三部之間的差異（照原版保留）
+
+- 導航（城鎮的 Z 鍵，列出地點並直接前往）第二部才加入，第一部沒有。A、C 調查，X 縮放，Y、L、R 視角，START 設定，三部相同。
+- 同一個魔法在三部、在每個等級的畫面都可能不同。`tests/spells.py` 對三部各 24 種 × 4 級逐張與純直譯版比對，並輸出 16:9 總表。
+- 特典光碟（`scpjp`，程式裡是 scenario 4）的程式載入位址與第三部相同，X002、X003 的內容平移過，所以另有自己的掛鉤位址；有專屬的 X1BTLP01～10（特別戰鬥）、KANSHO（角色鑑賞）等程式。測試時片號用 `P`。
+- 進度繼承：前一部要存下「已通關」的進度，下一部開始時才會詢問；中途的進度不會被詢問。
+- 各片的角色表、旗標、文字位址都不同：`games/scNjp.json` 的 `hooks`、`enter`、`memory` 以第三部的位址為名稱、對應到該片的位址，程式用 `sf3_at()` 換算。
+環境變數 `SF3_SOFT=1` 改用硬體層的軟體畫面，找問題時對照用。
+
+## 開發流程（第一部 GS-9175 V1.006、第二部 GS-9188 V1.003、第三部 GS-9203 V1.001、特典光碟 6106979 V1.000）
+
+    python -X utf8 converter/convert.py games/sc3jp.json 光碟.CUE build/sc3jp/gen     # SH-2 → C++
+    python -X utf8 build.py sc3jp                                                    # 編譯（VS 2022 Build Tools）
+    bash run.sh sc3jp 輸出資料夾名 光碟所在資料夾 光碟.CUE --vblanks 1200 --input 900:START,905: --shot 1000
+
+    python -X utf8 build.py native                                                   # 玩家用的程式 build/native/native.exe
+    bash build/again.sh 3 執行過的資料夾 ...                                          # 併入 interpreted.txt 後重新轉換並編譯
+
+執行後的 `interpreted.txt` 是沒轉換到、由內建直譯器代跑的位址；接在 convert.py 指令後面，就會記進 games/*.json，下次一起轉換。
+
+## 檢查
+
+先把放四個 .CUE（`SHINING_FORCE_3_1.CUE`、`_2`、`_3`、`_P`）的資料夾路徑寫進 `build/discs.txt`，測試工具由此找光碟。
+
+- `tests/run_cpu.bat`：隨機程式，轉換碼、內建直譯器、另一套獨立直譯器三方比對。
+- `build.py interp`：0 個轉換程式的純直譯版；和轉換版跑同一段，畫面與計數必須完全相同。
+- `tests/play.py 起點 終點 長度 "20:C 60:UP@90 MASH:C:24"`：由狀態檔接著玩一段、存成新的狀態檔，縮圖總表在 `build/play/終點.png`。
+  `SF3_EXE=interp/interp.exe` 改用純直譯版跑同一段；兩者的畫面與工作記憶體必須逐位元組相同。
+- `tests/same.py`：8 個場景用轉換版與純直譯版各跑一次並比對（約 15 秒）。開機段（第 1500 格）與戰鬥段的工作記憶體固定差 74 與 9 位元組，是停在寫到一半的時機不同，前後一格都是 0。
+- `tests/spells.py 片號`：每種魔法的每個等級，轉換版與純直譯版逐張比對，另輸出 16:9 總表 `build/spells_片號_N.png`。
+- `tests/scenes.py`：由開場跳到該片的每一個場景，與純直譯版比對。第三部的 `KANSHO` 與 `AS_OKU`（78 號）是開發者留下的測試場景，缺資料，直接跳進去會停住或極慢，不算錯誤。
+  `build/again.sh` 認得新的進入點、改了 `games/*.json` 之後，舊的 `.sf3` 就不是最新的，要重新轉換再測。
+- `tests/wide.py 總表名 54 狀態檔[:長度[:操作]] ...`：多個場景的寬畫面總表；`tests/widecmp.py 狀態檔 ...`：寬畫面中央與原畫面、更新節奏的比對。
+  環境變數 `SF3_CULL=點數` 改放寬的距離並印出最多用了幾個繪圖指令（遊戲上限 1506），`SF3_CALLS=檔案` 統計各位址的執行次數。
+- `tests/drive.py 程式 光碟.CUE 紀錄檔 "秒:按鍵 ..."`：操作真正的視窗。
+- `tests/cast.py 法術:等級 ...`：施放任何法術的任何等級看演出（法術編號見檔案開頭）。
+
+- `run.sh … --wide 54`：無視窗執行時的 16:9（預設 4:3）。
+- `run.sh … --gpu-shots 倍率`：`--shot` 的畫面同時用自己的繪圖輸出 `gpu-N.png`；`tests/gpu_compare.py`、`tests/shapes_compare.py` 比對。
+  `--gpu-soft-sprites` 多邊形改用硬體層的，`--gpu-hide 遮罩` 隱藏圖層。
+  我們的繪圖在每格開始時取影像記憶體，軟體版在結束時取；加 `--gpu-late-memory` 才是相同時機。
+- 著色器最佳化檢查：fxc 會把 `值 & (條件 ? 遮罩A : 遮罩B)` 編錯。改 `vdp1.hlsl`、`vdp2.hlsl` 後用 `/Od` 與 `/O1` 各編一份 .cso，
+  以環境變數 `SF3_VDP1_CSO`、`SF3_VDP2_CSO`（絕對路徑）指定，兩者的畫面必須逐位元組相同。
+
+## 翻譯
+
+`lang/` 的檔案編譯時會複製到程式旁邊的 `lang/`，少了它們遊戲就是日文版：
+
+- `sc3jp.zh-TW.txt`：UTF-8 譯文，一行一句，可用記事本改，重開遊戲生效。`{..}` 是遊戲的控制碼，要保留。`[*]` 是各檔共用的句子，`[檔名 大小 CRC]` 是該檔不同的句子，`[names]` 是人名對照。
+- `font12.bin`：12×12 點陣字（Fusion Pixel，OFL 1.1）。`sc3jp.pic`：章節標題卡（特典是選單）與原版不同的部分，含原遊戲的圖，不在版本庫裡；沒有它時標題卡維持日文，其餘不受影響。
+- 由 `SF3_TC_Patch` 產生：`converter/lang.py`（同時與補丁的成品逐碼核對）、`converter/font12.py`、`converter/pictures.py`。
+- 譯文以陳志東的譯本為底，三部 16,509 句與特典獨有的 239 句已對照日文逐句校訂、統一為台灣用語：`converter/retold.tsv` 是重譯的句子（以補丁原句的 CRC 為鍵），`converter/wording.py` 是其餘句子的用詞規則。底稿在部分檔案裡留空的名稱表，由 `lang.py` 以「同一句日文」在其他檔案或光碟的譯文補上。
+- 對話框一行可放 24 個全形字、一頁三行；目前最長 21 字。
+
+執行時（`runtime/core/text.cpp`）從遊戲取字的地方換成我們的字，遊戲記憶體裡的日文不動。無視窗時用 `--lang 1`、`--font 字型名`。
+
+## 遊戲程式裡的掛鉤
+
+`enter` 列出的位址在該指令之前呼叫 `sh2_enter`，可以代替整個函式（翻譯用）。
+`games/*.json` 的 `hooks` 列出位址，轉換器在該指令之後呼叫 `sh2_hook`（`runtime/core/hooks.cpp`）。只改暫存器、不改遊戲記憶體，所以能隨時開關。
+
+## 目錄
+
+`converter/` 轉換器；`runtime/core` 分派核心；`runtime/host` 視窗、手把、聲音；`runtime/gpu` 自己的繪圖；`games/` 各光碟的載入位址；
+`third_party/saturn-recomp/` 硬體層（MIT，修改列在 CHANGES.md）。
+
+## 需要什麼
+
+玩：Windows 10／11（64 位元）、支援 Direct3D 11 的顯示卡、自己的日文版光碟或映像檔。
+編譯：Visual Studio 2022（或 Build Tools）的 C++ 工具、Python（開發時用 3.14）。版本庫裡沒有任何遊戲的程式、圖像、音樂或影片，也沒有轉換後的檔案；請不要散布 `.sf3`、`.faces` 與 `build/scNjp/` 的內容。
+
+尚未測試：AMD 顯示卡、含音樂軌的實體光碟機讀取（映像檔與掛載的光碟機已測）、由人從頭玩到尾。
+
+## 授權與來源
+
+本專案自己寫的程式（`converter/`、`runtime/`、`tools/`、`tests/`、`build/`、`build.py`、`games/` 與說明文件）以 [MIT 授權](LICENSE) 開源。
+MIT 授權**不包含**下列內容，它們照各自的授權，或屬於各自的權利人：
+
+- 《Shining Force III》的著作權屬於 SEGA。這是非官方的愛好者專案，與 SEGA 無關。
+- `third_party/saturn-recomp/`：[saturn-recomp](https://github.com/callumjenkins/saturn-recomp)（MIT，Saturn 硬體層），我們的修改列在該資料夾的 `CHANGES.md`；其中的 Musashi、SoftFloat、MAME SCSP 部分見 `THIRD_PARTY.md`。
+- [sfiii-native](https://github.com/mattkuhnQAAI/sfiii-native)（MIT，SFIII Native contributors）：另一個《Shining Force III》PC 版專案。修正硬體層的問題（光碟讀取、DMA、除法器、SCU DSP、備份記憶卡匣）時參考過它公開的修正，授權全文在 `docs/licenses/sfiii-native.txt`。轉換器、繪圖、翻譯與介面是本專案自己做的。
+- `tests/oracle/saturnrecomp/`：saturn-recomp（MIT）的 SH-2 直譯器，只用來測試。
+- `lang/font12.bin`：[Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL 1.1，見 `lang/font12-OFL.txt`；它收錄的 Ark Pixel、Cubic 11、Galmuri 授權在 `docs/licenses/`）。
+- 繁體中文譯文（`lang/*.zh-TW.txt`、`converter/retold.tsv`）以陳志東的中文化為底，2026 年對照日文重新校訂。原譯的權利屬於原譯者，請勿用於商業用途。

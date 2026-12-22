@@ -1,0 +1,29 @@
+# Nothing made from a player's disc goes into the repository, nor what is built or saved.
+build/*
+!build/again.sh
+!build/langs.sh
+!build/newsheet.py
+!build/scn.py
+!build/spell.py
+!build/warp.py
+dist/
+discs/
+saves/
+logs/
+screenshots/
+settings.ini
+*.bin
+!lang/font12.bin
+*.sf3
+*.faces
+*.bup
+*.state
+*.cue
+*.iso
+*.img
+# title cards and menus: they hold pictures of the original game (converter/pictures.py makes them)
+lang/*.pic
+__pycache__/
+*.pyc
+*.obj
+*.exe

@@ -1,0 +1,26 @@
+// SF3-PC-Origin - what the game draws with VDP1, as passes for the renderer.
+#pragma once
+#include <cstdint>
+#include <deque>
+#include <memory>
+#include <vector>
+
+struct Vdp1Shape {                              // as in vdp1.hlsl
+    int32_t a[2], b[2], c[2], d[2];
+    uint32_t tex, size, mode, colour, shade[2];
+    int32_t clip[4], sys[2];
+    float sink[4];                              // with mode's bit 23: the corners' depth under water, 1 all but gone
+};
+struct Vdp1Pass {                               // one framebuffer drawn on: fills, or a command list with its characters
+    int fb = 0;
+    std::vector<Vdp1Shape> shapes;
+    std::shared_ptr<std::vector<uint8_t>> vram;
+};
+struct Vdp1Stream { std::deque<Vdp1Pass> passes; bool plain = true; };     // plain: nothing in it the renderer cannot do
+
+void water_mark(Vdp1Pass& p);                    // water.cpp
+
+// From the chip's emulation, as it happens
+void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram);
+void sf3_vdp1_fill(int fb, int x0, int y0, int x1, int y1, uint16_t v);     // both ends in it
+void vdp1_stream_take(Vdp1Stream& s);           // what came since the last time, added at the end

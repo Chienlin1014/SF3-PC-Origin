@@ -1,0 +1,276 @@
+// SF3-PC-Origin - the dispatcher, the converted programs in memory, and the fallback interpreter.
+#include "saturn/sh2.h"
+#include "sf3.h"
+#include "text.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <memory>
+#include <vector>
+
+alignas(64) uint8_t g_wram_l[0x100000 + 8];
+alignas(64) uint8_t g_wram_h[0x100000 + 8];
+uint32_t g_sh2_watch_lo, g_sh2_watch_len;
+void (*g_sh2_watch_report)(uint32_t a, uint32_t v, int size, const void* host);
+void sh2_watch_store(uint32_t a, uint32_t v, int size) { if (g_sh2_watch_report) g_sh2_watch_report(a, v, size, __builtin_return_address(0)); }
+bool g_sh2_interp_only;
+
+static uint8_t* host(uint32_t a) {
+    if (SH2_IS_WRAM_H(a)) return g_wram_h + (a & 0xFFFFFu);
+    if (SH2_IS_WRAM_L(a)) return g_wram_l + (a & 0xFFFFFu);
+    return nullptr;
+}
+
+// Outside the two RAMs at their usual addresses. The top three bits choose how the cache takes part and the
+// bus has 27 address lines: 0 and 1 (cache-through, which games use for hardware) are the same place, 2 only
+// purges the cache; the CPU's own areas (3, 6, 7) go on as they are. WRAM-H repeats up to 0x07FFFFFF.
+uint32_t sh2_io_read(uint32_t a, int size) {
+    uint32_t area = a >> 29;
+    if (area == 2) return 0;
+    if (area > 2) return sh2_mmio_read(a, size);
+    a &= 0x07FFFFFFu;
+    if (a - kLangGlyphs < kLangEnd - kLangGlyphs) return lang_io_read(a, size);
+    if (a < 0x06000000u) return sh2_mmio_read(a, size);
+    a = 0x06000000u | (a & 0xFFFFFu);
+    return size == 1 ? ld8(a) : size == 2 ? ld16(a) : ld32(a);
+}
+void sh2_io_write(uint32_t a, uint32_t v, int size) {
+    uint32_t area = a >> 29;
+    if (area == 2) return;
+    if (area > 2) { sh2_mmio_write(a, v, size); return; }
+    a &= 0x07FFFFFFu;
+    if (a < 0x06000000u) { sh2_mmio_write(a, v, size); return; }
+    a = 0x06000000u | (a & 0xFFFFFu);
+    size == 1 ? st8(a, v) : size == 2 ? st16(a, v) : st32(a, v);
+}
+// Where code runs: a mirror of WRAM-H is WRAM-H, everything else stays.
+static uint32_t fold(uint32_t a) {
+    return a >> 29 <= 1 && (a & 0x07FFFFFFu) >= 0x06000000u ? 0x06000000u | (a & 0xFFFFFu) : a;
+}
+bool sh2_mem_write(uint32_t addr, const void* src, size_t n) {
+    for (size_t i = 0; i < n; ++i) { uint8_t* p = host(addr + (uint32_t)i); if (!p) return false; *p = ((const uint8_t*)src)[i]; }
+    return true;
+}
+bool sh2_mem_read(uint32_t addr, void* dst, size_t n) {
+    for (size_t i = 0; i < n; ++i) { uint8_t* p = host(addr + (uint32_t)i); if (!p) return false; ((uint8_t*)dst)[i] = *p; }
+    return true;
+}
+uint32_t sh2_crc32(const uint8_t* p, size_t n, uint32_t crc) {
+    static const std::vector<uint32_t> table = [] {
+        std::vector<uint32_t> t(256);
+        for (uint32_t i = 0; i < 256; ++i) { uint32_t v = i; for (int k = 0; k < 8; ++k) v = v & 1 ? 0xEDB88320u ^ v >> 1 : v >> 1; t[i] = v; }
+        return t;
+    }();
+    crc = ~crc;
+    for (size_t i = 0; i < n; ++i) crc = table[(crc ^ p[i]) & 0xFF] ^ crc >> 8;
+    return ~crc;
+}
+
+// ---- the programs in memory -----------------------------------------------------------------------
+// Pages of 256 bytes over both RAMs: the converted program last found there.  A program is trusted only
+// while a sample of its instructions is still in memory; the sample tells every program apart that loads
+// at the same place (the converter chooses it so).  Finding one compares all its code.
+static const uint32_t kPages = 0x2000;
+static inline uint32_t page_of(uint32_t a) { return (a >> 8 & 0xFFF) | (SH2_IS_WRAM_L(a) ? 0x1000u : 0u); }
+struct Loaded { const SH2Module* m; std::unique_ptr<uint16_t[]> at; };   // at[(addr - base) / 2]: 1 + index in funcs
+static std::vector<Loaded> g_mods;
+static std::vector<uint16_t> g_can[kPages];      // the programs that may be loaded over a page
+static Loaded* g_page[kPages];
+static uint32_t g_miss[kPages * 8], g_miss_n[kPages * 8];   // by 32 bytes: what was there when no program was found
+static uint32_t g_boot;
+
+static void setup() {
+    if (!g_mods.empty() || !g_sh2_nmodules) return;
+    g_mods.resize(g_sh2_nmodules);
+    for (int i = 0; i < g_sh2_nmodules; ++i) {
+        const SH2Module* m = g_sh2_modules[i];
+        g_mods[i].m = m;
+        g_mods[i].at.reset(new uint16_t[m->size / 2 + 1]());
+        for (uint32_t k = 0; k < m->nfuncs; ++k) g_mods[i].at[(m->funcs[k].addr - m->base) / 2] = (uint16_t)(k + 1);
+        for (uint32_t a = m->base & ~0xFFu; a < m->base + m->size; a += 0x100) g_can[page_of(a)].push_back((uint16_t)i);
+    }
+}
+static inline bool sampled(const SH2Module* m) {
+    const uint8_t* p = host(m->base);
+    for (uint32_t i = 0; i < m->nsigs; ++i) {
+        const uint8_t* q = p + m->sigs[i].off;
+        if ((q[0] << 8 | q[1]) != m->sigs[i].v) return false;
+    }
+    return true;
+}
+static bool matches(const SH2Module* m) {
+    const uint8_t* p = host(m->base);
+    if (!p || !host(m->base + m->size - 1) || !sampled(m)) return false;
+    uint32_t crc = 0;
+    for (uint32_t i = 0; i < m->nranges; ++i) crc = sh2_crc32(p + m->ranges[i].off, m->ranges[i].len, crc);
+    static std::vector<const SH2Module*> told;
+    if (crc != m->crc && std::find(told.begin(), told.end(), m) == told.end()) {
+        told.push_back(m);
+        std::fprintf(stderr, "sf3: %s at %08X is not as on the disc, so it is interpreted\n", m->name, m->base);
+    }
+    return crc == m->crc;
+}
+static Loaded* find_loaded(uint32_t a) {
+    uint32_t pg = page_of(a);
+    if (g_can[pg].empty()) return nullptr;
+    uint32_t mark = sh2_crc32(host(a & ~31u), 32) | 1, ln = pg * 8 + (a >> 5 & 7);
+    if (g_miss[ln] == mark && ++g_miss_n[ln] & 0xFFF) return nullptr;   // looked already, nothing changed here
+    for (uint16_t i : g_can[pg]) {
+        const SH2Module* m = g_mods[i].m;
+        if (a - m->base >= m->size || !matches(m)) continue;
+        for (uint32_t x = m->base & ~0xFFu; x < m->base + m->size; x += 0x100) g_page[page_of(x)] = &g_mods[i];
+        g_miss[ln] = 0;
+        return &g_mods[i];
+    }
+    g_miss[ln] = mark;
+    return nullptr;
+}
+extern const uint32_t (*g_sf3_memory)[2];
+uint32_t sf3_at(uint32_t place) {
+    for (int i = 0; g_sf3_memory[i][0]; ++i) if (g_sf3_memory[i][0] == place) return g_sf3_memory[i][1];
+    return place;
+}
+const SH2Module* sh2_module(const char* name) {
+    for (int i = 0; i < g_sh2_nmodules; ++i) if (!std::strcmp(g_sh2_modules[i]->name, name)) return g_sh2_modules[i];
+    return nullptr;
+}
+const SH2Module* sh2_identify(uint32_t base) {
+    for (int i = 0; i < g_sh2_nmodules; ++i) if (g_sh2_modules[i]->base == base && matches(g_sh2_modules[i])) return g_sh2_modules[i];
+    return nullptr;
+}
+void sh2_set_boot(uint32_t entry) { g_boot = entry; }
+
+// ---- the interpreter ---------------------------------------------------------------------------------
+// Its instructions are generated from the converter's own table (isa.py), so both agree on every one, and it
+// spends the budget and polls at the same places: a run is the same run either way.
+#include "interp_table.inc"
+static std::map<uint32_t, uint64_t> g_interp_at;     // where converted code was missing: address -> times
+static uint64_t g_interp_n;
+
+static inline void plain(SH2Context& c, uint32_t w, uint32_t pc) {
+    switch (kOpOf[w]) {
+#include "interp_ops.inc"
+    default:
+        std::fprintf(stderr, "sf3: instruction %04X at %08X cannot run here (pr %08X, cpu %d)\n", w, pc, c.pr, c.cpu);
+        std::fflush(stderr);
+        std::abort();
+    }
+}
+
+// From c.pc to the next branch that is taken.
+static void interp_block(SH2Context& c) {
+    uint32_t pc = c.pc;
+    for (;;) {
+        uint32_t w = ld16(pc), tgt = 0;
+        uint8_t k = kBranchOf[w];
+        SH2_COST(kCostOf[w]);
+        ++g_interp_n;
+        if (!k) {
+            plain(c, w, pc);
+            pc += 2;
+            if (kIsSr[w]) SH2_POLL_AT(pc);
+            continue;
+        }
+        uint32_t n = w >> 8 & 15;
+        bool slot = true, far = true;       // far: always a safe point; otherwise only when going back
+        switch (k) {
+        case B_BT: case B_BF:
+            if (c.t != (uint32_t)(k == B_BT)) { pc += 2; continue; }
+            tgt = pc + 4 + sx8(w) * 2; slot = far = false; break;
+        case B_BTS: case B_BFS: {
+            bool take = c.t == (uint32_t)(k == B_BTS);
+            tgt = take ? pc + 4 + sx8(w) * 2 : pc + 4;
+            if (!take) { uint32_t s = ld16(pc + 2); SH2_COST(kCostOf[s]); plain(c, s, pc + 2); pc += 4; continue; }
+            far = false; break;
+        }
+        case B_BRA:  tgt = pc + 4 + (uint32_t)((int32_t)(w << 20) >> 19); far = false; break;
+        case B_BSR:  tgt = pc + 4 + (uint32_t)((int32_t)(w << 20) >> 19); c.pr = pc + 4; break;
+        case B_BRAF: tgt = pc + 4 + c.r[n]; break;
+        case B_BSRF: tgt = pc + 4 + c.r[n]; c.pr = pc + 4; break;
+        case B_JMP:  tgt = c.r[n]; break;
+        case B_JSR:  tgt = c.r[n]; c.pr = pc + 4; break;
+        case B_RTS:  tgt = c.pr; break;
+        case B_RTE:  tgt = ld32(c.r[15]); sh2_set_sr(c, ld32(c.r[15] + 4)); c.r[15] += 8; break;
+        case B_SLEEP: c.pc = pc + 2; sh2_sleep(c, pc); pc += 2; continue;
+        case B_TRAPA: c.pc = pc + 2; sh2_trapa(c, w & 0xFF, pc); return;
+        }
+        if (slot) { uint32_t s = ld16(pc + 2); SH2_COST(kCostOf[s]); plain(c, s, pc + 2); }
+        c.pc = tgt;
+        if ((far || tgt <= pc) && SH2_UNLIKELY(c.budget < 0)) sh2_poll(c);
+        return;
+    }
+}
+
+// The second CPU waits for work in a loop that reads its timer. That loop is interpreted, so while it waits the
+// place it is at is known, and the whole machine can be put in a file (state.cpp).
+static std::vector<uint32_t> g_wait;
+static uint32_t g_slave_at;
+static bool g_slave_plain;
+void sh2_slave_waits() { if (!g_slave_plain && g_slave_at) g_wait.push_back(g_slave_at); }
+bool sh2_slave_known() { return g_slave_plain; }
+bool g_sh2_state_due;
+void sf3_state_point(SH2Context& c);
+
+// SF3_CALLS=FILE: every place the dispatcher went to on the main CPU with the return address, and how often, for finding a
+// part of the game's program.
+static const char* const g_calls_to = std::getenv("SF3_CALLS");
+static std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_calls;
+
+// ---- the dispatcher -----------------------------------------------------------------------------------
+void sh2_run(SH2Context& c) {
+    setup();
+    Loaded* last = nullptr;
+    for (bool first = true;; first = false) {
+        uint32_t pc = c.pc;
+        if (SH2_UNLIKELY(pc >= 0xFFFFFF00u)) return;            // a return mark of the runtime's
+        if (SH2_UNLIKELY(!SH2_IS_WRAM_H(pc) && !SH2_IS_WRAM_L(pc))) {
+            uint32_t f = fold(pc);
+            if (f != pc) { c.pc = f; continue; }
+            sh2_call_unknown(c, pc);
+            continue;
+        }
+        if (SH2_UNLIKELY(pc == g_boot) && !first && c.cpu == 0) sh2_program_start(c, pc);
+        if (c.cpu == 0) { if (SH2_UNLIKELY(g_sh2_state_due)) sf3_state_point(c); if (SH2_UNLIKELY(g_calls_to != nullptr)) ++g_calls[{pc, c.pr}]; }
+        else {
+            g_slave_at = pc;
+            g_slave_plain = g_sh2_interp_only || std::find(g_wait.begin(), g_wait.end(), pc) != g_wait.end();
+            if (g_slave_plain) { interp_block(c); continue; }
+        }
+        if (!g_sh2_interp_only && !(pc & 0x20000001u)) {
+            Loaded* l = g_page[page_of(pc)];
+            if (l && l != last && (pc - l->m->base >= l->m->size || !sampled(l->m))) l = nullptr;
+            if (l && pc - l->m->base >= l->m->size) l = nullptr;
+            if (!l) l = find_loaded(pc);
+            if (l) {
+                last = l;
+                if (uint16_t k = l->at[(pc - l->m->base) / 2]) { SH2_ENTER(c, l->m->funcs[k - 1].fn); continue; }
+            }
+            if (c.cpu == 0 || g_wait.empty()) ++g_interp_at[pc];
+        }
+        g_slave_plain |= c.cpu == 1;
+        interp_block(c);
+    }
+}
+void sh2_call(SH2Context& c, uint32_t addr) { c.pc = addr; sh2_run(c); }
+bool sh2_lookup(uint32_t a) {
+    if (g_mods.empty() || (!SH2_IS_WRAM_H(a) && !SH2_IS_WRAM_L(a))) return false;
+    Loaded* l = g_page[page_of(a)];
+    return l && a - l->m->base < l->m->size && l->at[(a - l->m->base) / 2];
+}
+const char* sh2_loaded_name(uint32_t a) {
+    setup();
+    Loaded* l = g_page[page_of(a)];
+    return l && a - l->m->base < l->m->size && sampled(l->m) ? l->m->name : nullptr;
+}
+void sh2_report(const char* path) {
+    if (g_calls_to) if (FILE* f = std::fopen(g_calls_to, "w")) { for (auto& [k, n] : g_calls) std::fprintf(f, "%08X %08X %u\n", k.first, k.second, n); std::fclose(f); }
+    if (FILE* f = std::fopen(path, "w")) {
+        std::fprintf(f, "# interpreted instructions: %llu\n", (unsigned long long)g_interp_n);
+        for (auto& [a, n] : g_interp_at) {
+            Loaded* l = g_page[page_of(a)];
+            std::fprintf(f, "%08X %llu %s\n", a, (unsigned long long)n, l && a - l->m->base < l->m->size ? l->m->name : "-");
+        }
+        std::fclose(f);
+    }
+}
