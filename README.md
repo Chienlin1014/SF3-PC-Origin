@@ -94,7 +94,7 @@
 
 ## 目錄
 
-`converter/` 轉換器；`runtime/core` 分派核心；`runtime/host` 視窗、手把、聲音；`runtime/gpu` 自己的繪圖；`games/` 各光碟的載入位址；
+`converter/` 轉換器；`runtime/core` 分派核心（部分來自 saturn-recomp）；`runtime/host` 視窗、手把、聲音；`runtime/gpu` 自己的繪圖；`games/` 各光碟的載入位址；
 `third_party/saturn-recomp/` 硬體層（MIT，修改列在 CHANGES.md）。
 
 ## 需要什麼
@@ -110,7 +110,7 @@
 MIT 授權**不包含**下列內容，它們照各自的授權，或屬於各自的權利人：
 
 - 《Shining Force III》的著作權屬於 SEGA。這是非官方的愛好者專案，與 SEGA 無關。
-- `third_party/saturn-recomp/`：[saturn-recomp](https://github.com/callumjenkins/saturn-recomp)（MIT，Saturn 硬體層），我們的修改列在該資料夾的 `CHANGES.md`；其中的 Musashi、SoftFloat、MAME SCSP 部分見 `THIRD_PARTY.md`。
+- `third_party/saturn-recomp/`：[saturn-recomp](https://github.com/callumjenkins/saturn-recomp)（MIT，Saturn 硬體層），我們的修改列在該資料夾的 `CHANGES.md`；`runtime/include/saturn/sh2.h` 的大部分與 `runtime/core/core.cpp` 的一部分也來自它；其中的 Musashi、SoftFloat、MAME SCSP 部分見 `THIRD_PARTY.md`。
 - [sfiii-native](https://github.com/mattkuhnQAAI/sfiii-native)（MIT，SFIII Native contributors）：另一個《Shining Force III》PC 版專案。修正硬體層的問題（光碟讀取、DMA、除法器、SCU DSP、備份記憶卡匣）時參考過它公開的修正，授權全文在 `docs/licenses/sfiii-native.txt`。轉換器、繪圖、翻譯與介面是本專案自己做的。
 - `tests/oracle/saturnrecomp/`：saturn-recomp（MIT）的 SH-2 直譯器，只用來測試。
 - `lang/font12.bin`：[Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL 1.1，見 `lang/font12-OFL.txt`；它收錄的 Ark Pixel、Cubic 11、Galmuri 授權在 `docs/licenses/`）。

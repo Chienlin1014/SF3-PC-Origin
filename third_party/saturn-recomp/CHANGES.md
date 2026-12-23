@@ -4,7 +4,9 @@
 
 `cdrom.cpp`、`cdblock.cpp`、`onchip.cpp`、`scudsp.cpp`、`machine.cpp`、`bios.cpp` 的部分修正參考過 [sfiii-native](https://github.com/mattkuhnQAAI/sfiii-native) v0.9.7 公開的修正（MIT，授權全文在 `docs/licenses/sfiii-native.txt`），以自己的寫法完成。
 
-- 移除：`include/saturn/sh2.h`、`src/core/core.cpp`、`src/machine/tasks.cpp`、`src/stub`、`src/app/selftest.cpp`，改用本專案的 `runtime/`。
+- 移到本專案的 `runtime/` 並改寫：`include/saturn/sh2.h`（現為 `runtime/include/saturn/sh2.h`，介面、記憶體讀寫與較長的指令大部分仍是原本的程式）、
+  `src/core/core.cpp`（現為 `runtime/core/core.cpp`，記憶體輔助函式、校驗與模組查詢仍有原本的程式）。這些部分照 saturn-recomp 的 MIT 授權。
+- 移除：`src/machine/tasks.cpp`、`src/stub`、`src/app/selftest.cpp`，由本專案的 `runtime/` 取代。
 - 也移除沒有用到的部分：`src/host`（只留 `host.h`）、Dear ImGui、Inter、stb_truetype、minicoro、CMake 檔與測試，以及 GPL 授權的選用檔 `vdp1_raster_gpl.inc`。`THIRD_PARTY.md` 保留原文，其中提到這些檔案的段落在這裡不適用。
 - `machine.cpp`：時間改以 CPU 週期計算；程式的執行、辨識與重新啟動改接本專案的分派核心。
 - `onchip.cpp`：不使用 `__int128`（MSVC 沒有）。

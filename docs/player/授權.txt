@@ -5,7 +5,7 @@
   轉換出來的檔案（games 資料夾的 .sf3、.faces 與 discs 資料夾）含有遊戲內容，請勿散布。
 ・本專案自己寫的程式以 MIT 授權開源，見 licenses\SF3-PC-Origin.txt。
   以下各項不在這份授權範圍內，照各自的授權：
-・模擬 SEGA Saturn 硬體的部分修改自 saturn-recomp（MIT），見 licenses\saturn-recomp.txt。
+・模擬 SEGA Saturn 硬體的部分，以及執行核心的一部分，修改自 saturn-recomp（MIT），見 licenses\saturn-recomp.txt。
 ・修正硬體模擬的問題時，參考過 sfiii-native（MIT）公開的修正，見 licenses\sfiii-native.txt。
   https://github.com/mattkuhnQAAI/sfiii-native
 ・聲音晶片的部分計算依照 MAME 的 SCSP 程式（BSD 3-Clause，ElSemi、R. Belmont），

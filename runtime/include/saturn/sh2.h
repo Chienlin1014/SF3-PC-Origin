@@ -1,5 +1,9 @@
 // SF3-PC-Origin - the SH-2 as the converted code, the fallback interpreter and the hardware layer see it.
 //
+// Based on include/saturn/sh2.h of saturn-recomp (https://github.com/callumjenkins/saturn-recomp), MIT licence,
+// Copyright (c) 2026 Samuele Voltan, Copyright (c) 2026 Callum Jenkins; see third_party/saturn-recomp/LICENSE.
+// Most of the interface, the memory access and the longer instructions are from there; changed for this project.
+//
 // Converted code never keeps a guest call on the host's stack.  A converted function runs from c.pc until
 // control leaves it (a call, a return, a computed jump), stores the next address in c.pc and returns to
 // sh2_run (core.cpp), which goes on from there: in converted code if some was made for that address and its

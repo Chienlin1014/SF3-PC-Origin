@@ -1,4 +1,8 @@
 // SF3-PC-Origin - the dispatcher, the converted programs in memory, and the fallback interpreter.
+//
+// Parts are from src/core/core.cpp of saturn-recomp (https://github.com/callumjenkins/saturn-recomp), MIT licence,
+// Copyright (c) 2026 Samuele Voltan, Copyright (c) 2026 Callum Jenkins; see third_party/saturn-recomp/LICENSE:
+// the memory helpers, the checksum and looking up a module.
 #include "saturn/sh2.h"
 #include "sf3.h"
 #include "text.h"
