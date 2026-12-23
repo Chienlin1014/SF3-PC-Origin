@@ -2,6 +2,7 @@
 // disc (a .cue image, or the real one in a drive, which is read into an image first), then started from here.
 #include "sf3.h"
 #include "config.h"
+#include "saves_window.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
@@ -23,14 +24,14 @@ using Microsoft::WRL::ComPtr;
 struct Title { const char *id, *product; const wchar_t *name, *sub; };
 static const Title kTitles[4] = {{"sc1jp", "GS-9175", L"第一部　王都的巨神", L"辛比歐斯篇"}, {"sc2jp", "GS-9188", L"第二部　被盯上的神子", L"梅迪恩篇"},
                                  {"sc3jp", "GS-9203", L"第三部　冰壁的邪神宮", L"朱里安篇"}, {"scpjp", "6106979", L"特典光碟　Premium Disc", L"特別戰鬥・鑑賞・影片・第三部重繪頭像"}};
-static HWND g_wnd, g_go[4], g_make[4], g_bar, g_stop;
+static HWND g_wnd, g_go[4], g_make[4], g_bar, g_stop, g_saves;
 static HFONT g_big, g_font, g_small;
 static int g_dpi = 96;
 static std::atomic<int> g_done;                     // percent, -1 nothing going on
 static std::atomic<bool> g_cancel;
 static std::wstring g_text = L"";
 static HANDLE g_job;
-enum { GO = 100, MAKE = 200, STOP = 300, FILE_ = 400, DRIVE = 500, WM_DONE = WM_APP + 1 };
+enum { GO = 100, MAKE = 200, STOP = 300, SAVES = 301, FILE_ = 400, DRIVE = 500, WM_DONE = WM_APP + 1 };
 static int px(int v) { return MulDiv(v, g_dpi, 96); }
 
 static std::wstring wide(const std::string& s) { std::wstring w(MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0), 0); MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), (int)w.size()); return w; }
@@ -224,7 +225,7 @@ static void refresh() {
         EnableWindow(g_make[i], !busy);
         SetWindowTextW(g_make[i], ok ? L"重新轉換…" : L"從光碟轉換…");
     }
-    ShowWindow(g_bar, busy ? SW_SHOW : SW_HIDE); ShowWindow(g_stop, busy ? SW_SHOW : SW_HIDE);
+    ShowWindow(g_bar, busy ? SW_SHOW : SW_HIDE); ShowWindow(g_stop, busy ? SW_SHOW : SW_HIDE); ShowWindow(g_saves, busy ? SW_HIDE : SW_SHOW);
     InvalidateRect(g_wnd, nullptr, TRUE);
 }
 static void begin(std::string cue, wchar_t drive) {
@@ -297,7 +298,7 @@ static void paint(HDC d) {
         text(34, y + 10, 330, kTitles[i].name, g_font, RGB(20, 24, 40));
         text(34, y + 38, 330, std::wstring(kTitles[i].sub) + (ok ? L"　已可使用" : L"　尚未轉換"), g_small, ok ? RGB(46, 125, 80) : RGB(110, 116, 136));
     }
-    text(20, kTop + 4 * kRow + (g_done >= 0 ? 0 : 6), kW - 40, g_text, g_small, RGB(60, 66, 90));
+    text(20, kTop + 4 * kRow + (g_done >= 0 ? 0 : 6), g_done >= 0 ? kW - 40 : kW - 210, g_text, g_small, RGB(60, 66, 90));
 }
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     switch (m) {
@@ -336,6 +337,7 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
             if (disc.empty() || !there(disc)) { MessageBoxW(w, L"找不到轉換時使用的映像檔，請按「重新轉換」再選一次。", L"SF3-PC-Origin", MB_OK | MB_ICONINFORMATION); return 0; }
             if (sf3_start("--game \"" + made(id - GO) + "\"")) DestroyWindow(w);
         } else if (id >= MAKE && id < MAKE + 4) source_menu(id - MAKE);
+        else if (id == SAVES) saves_window_open(w);
         else if (id == STOP) { g_cancel = true; g_text = L"正在取消…"; }
         else if (id >= FILE_ && id < FILE_ + 4) pick(id - FILE_);
         else if (id > DRIVE && id < DRIVE + 128) begin("", (wchar_t)(id - DRIVE));
@@ -381,10 +383,11 @@ int sf3_launcher() {
     }
     g_bar = CreateWindowW(PROGRESS_CLASSW, nullptr, WS_CHILD, px(20), px(kTop + 4 * kRow + 30), px(kW - 160), px(22), g_wnd, nullptr, c.hInstance, nullptr);
     g_stop = button(STOP, L"取消", kW - 126, kTop + 4 * kRow + 24, 108);
+    g_saves = button(SAVES, L"匯入存檔…", kW - 176, kTop + 4 * kRow + 24, 160);
     refresh();
     ShowWindow(g_wnd, SW_SHOW);
     if (const char* s = std::getenv("SF3_LAUNCHER_CUE")) begin(s, 0);        // for tests
     MSG m;
-    while (GetMessageW(&m, nullptr, 0, 0) > 0) if (!IsDialogMessageW(g_wnd, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) if (!(saves_window() && IsDialogMessageW(saves_window(), &m)) && !IsDialogMessageW(g_wnd, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
     return 0;
 }

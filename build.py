@@ -58,8 +58,7 @@ def main(game, *targets):
     cpp = '/Iruntime/gpu /Iruntime/core /std:c++20 /O2 /EHsc /W1 /wd4244 /wd4267 /wd4305'
     if game == 'native':                         # the player's program: what was converted is read from a file
         cpp += ' /DSF3_NATIVE'
-        for f in ('native', 'launcher'): add('cc', 'runtime/native/%s.cpp' % f, cpp + ' /Iruntime/host', 'core')
-        pass
+        for f in sorted(glob.glob('runtime/native/*.cpp')): add('cc', f.replace('\\', '/'), cpp + ' /Iruntime/host', 'core')
     for f in sorted(f.replace('\\', '/') for f in glob.glob('runtime/core/*.cpp')):
         add('cc', f, cpp, 'core')
     for d in ('machine', 'video', 'sound'):

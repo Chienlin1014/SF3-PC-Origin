@@ -28,8 +28,10 @@
 「語言」選單可隨時在繁體中文與日文（原版）之間切換，從下一句話起生效；也能選中文字型：電腦裡的任何字型（預設微軟正黑體，由 GPU 以輸出解析度畫）或原版風格的點陣字，另有「字型加粗」。
 人名在存檔裡一律是原版的日文編碼，兩種語言的存檔完全相同、可以互通；自己取的名字目前只能用取名畫面上的假名、英文與數字。
 「水面修正」預設開啟：原版的船底永遠畫在海面前，看起來像浮在空中；開啟後水面下的部分會沉入海水（`runtime/gpu/water.cpp`，以貼圖內容辨認）。
-存檔位置有兩個：主機記憶體（只容得下 1 份）與記憶卡匣（約 20 份），在教會「記録」時由遊戲詢問，檔案是 `saves/` 裡的 `SF3.bup` 與 `SF3-cart.bup`。
+存檔位置有兩個：主機記憶體（依部數約 5 到 9 份）與記憶卡匣（約 20 到 39 份），在教會「記録」時由遊戲詢問，檔案是 `saves/` 裡的 `SF3.bup` 與 `SF3-cart.bup`。
 「數值」選單可在遊戲中調整經驗值、金錢、好感度倍率、升級成長、敵人強度與持有金錢；其中「角色資料…」會另開視窗，可改每位角色的能力、屬性抗性、裝備、持有物、魔法、武器熟練度與友情值，裝備後的能力由遊戲自己的程式重算。改到進度之前會先把存檔備份到 `saves/backup/`。
+
+啟動畫面的「匯入存檔…」可以把 SSF（`Backup` 資料夾）與 Kronos（`bkram.bin`）的三部曲存檔帶進來，對方的檔案只讀不寫（`runtime/native/saves.cpp`、`saves_window.cpp`）。存檔內容三邊相同，不同的是外面的容器，以及中文化版改過的人名編碼；匯入時全部角色的名字換回原版的編碼。一律另存新編號，不覆蓋；即時存檔（save state）不能轉換。測試：`tests/saves.py`、`tests/saves_window.py`。
 
 ### 三部之間的差異（照原版保留）
 
@@ -114,4 +116,4 @@ MIT 授權**不包含**下列內容，它們照各自的授權，或屬於各自
 - [sfiii-native](https://github.com/mattkuhnQAAI/sfiii-native)（MIT，SFIII Native contributors）：另一個《Shining Force III》PC 版專案。修正硬體層的問題（光碟讀取、DMA、除法器、SCU DSP、備份記憶卡匣）時參考過它公開的修正，授權全文在 `docs/licenses/sfiii-native.txt`。轉換器、繪圖、翻譯與介面是本專案自己做的。
 - `tests/oracle/saturnrecomp/`：saturn-recomp（MIT）的 SH-2 直譯器，只用來測試。
 - `lang/font12.bin`：[Fusion Pixel Font](https://github.com/TakWolf/fusion-pixel-font)（SIL OFL 1.1，見 `lang/font12-OFL.txt`；它收錄的 Ark Pixel、Cubic 11、Galmuri 授權在 `docs/licenses/`）。
-- 繁體中文譯文（`lang/*.zh-TW.txt`、`converter/retold.tsv`）以陳志東的中文化為底，2026 年對照日文重新校訂。原譯的權利屬於原譯者，請勿用於商業用途。
+- 繁體中文譯文（`lang/*.zh-TW.txt`、`converter/retold.tsv`，以及 `runtime/native/save_names.inc` 裡的中文人名）以陳志東的中文化為底，2026 年對照日文重新校訂。原譯的權利屬於原譯者，請勿用於商業用途。
