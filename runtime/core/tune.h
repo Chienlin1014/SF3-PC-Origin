@@ -29,3 +29,29 @@ int  party_gold();
 bool party_gold_add(int d);
 int  party_enemies();                           // how strong they are, 0 to 3: the game's own setting
 void party_enemies_set(int v);
+
+// All of one of the party, for the window that edits it (host/party_window.cpp). Places are bytes of the 176 a character has.
+enum UnitAt { AT_GENDER = 15, AT_HP_MAX = 16, AT_MP_MAX = 18, AT_LEVEL = 19, AT_ATTACK = 20, AT_DEFENSE, AT_SPEED, AT_MOVE, AT_LUCK, AT_HP_BACK = 26, AT_MP_BACK, AT_RESIST = 28,
+              AT_SPELL = 36, AT_WORN = 44, AT_CARRY = 48, AT_ART = 56, AT_SKILL = 98, AT_CLASS = 120, AT_LOST = 121, AT_KILLS = 122, AT_HP = 130, AT_MP = 132,
+              AT_W_ATTACK = 133, AT_W_LUCK = 137, AT_W_HP_BACK = 139, AT_W_MP_BACK, AT_W_RESIST = 141, AT_EXP = 149, AT_CRITICAL = 170, AT_COUNTER = 171 };
+const int kItemBroken = 0x4000, kSkillMost = 9999;
+int  unit_get(int who, int at, int size = 1);
+void unit_put(int who, int at, int size, int v);
+void unit_work_out(int who);                    // what is worn, added by the game's own routine
+bool unit_can_wear(int who, int item);          // by the game's own rule: the kinds of weapon, the class, the rank
+int  unit_skill_level(int points);              // 0 to 3
+int  unit_skill_points(int level);              // where it begins
+void unit_skill_set(int who, int slot, int points);     // with the arts its level teaches
+struct Item { int kind, attack; bool weapon, key; };    // kind 0: none of the game's
+int  item_count();
+Item item_get(int item);
+int  spell_levels(int spell);                   // 0: not for the party
+int  friend_get(int a, int b);
+void friend_set(int a, int b, int v);
+const int kFriendMost = 45;                     // the highest of its four steps begins here
+int  friend_step(int v);                        // 0 to 4
+void party_gold_set(int v);
+std::vector<uint8_t> party_copy();              // everybody, their friendship and the gold, to put back
+void party_restore(const std::vector<uint8_t>& b);
+enum NameOf { N_ITEM, N_SPELL, N_ART, N_CLASS, N_WEAPON };
+std::wstring game_name(int of, int n);          // in Chinese; empty: it has none

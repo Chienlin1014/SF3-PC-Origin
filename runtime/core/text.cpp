@@ -180,6 +180,13 @@ std::wstring lang_name(const std::string& kept) {
     return w;
 }
 
+std::wstring lang_message(uint32_t msg) {
+    std::wstring w;
+    if (auto it = g_common.find(msg); it != g_common.end())
+        for (uint16_t c : it->second) if (c) w += (wchar_t)(c >= 0x4000 && c - 0x4000u < g_chars.size() ? g_chars[c - 0x4000] : c);
+    return w;
+}
+
 // The text file in memory: the game loads one a scene, always to the same place.
 static const File* file_now() {
     static const File* now;

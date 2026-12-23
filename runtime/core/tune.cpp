@@ -4,6 +4,7 @@
 // X013 works out what an action in battle gives; X031 raises a level in battle and X033 outside of one, with the
 // same routine 0x2B83C further on.
 #include "saturn/sh2.h"
+#include "saturn.h"
 #include "sf3.h"
 #include "tune.h"
 #include "text.h"
@@ -126,3 +127,105 @@ bool party_gold_add(int d) {
 }
 int party_enemies() { return ld8(kEnemies) >> 4 & 3; }
 void party_enemies_set(int v) { st8(kEnemies, (ld8(kEnemies) & ~0x30u) | (uint32_t)(v & 3) << 4); }
+
+// ---- all of one of the party --------------------------------------------------------------------------------------
+int  unit_get(int who, int at, int size) { return get(unit(who) + at, size); }
+void unit_put(int who, int at, int size, int v) { put(unit(who) + at, size, v); }
+
+// X002 begins with a table of jumps, the same on every disc: its routines and, in them, where its lists are.
+enum Service { SV_WORK_OUT = 0x1B0, SV_FRIEND_ADD = 0x15C, SV_SPELL = 0x1D4, SV_ITEM = 0x1EC, SV_CAN_WEAR = 0x1F8 };
+static uint32_t service(int of) { return sf3_at(0x0602A084u) - 0x84 + (uint32_t)of; }
+static uint32_t list_of(int of) {                                            // the first address the routine loads
+    uint32_t at = ld32(service(of) + 8);
+    for (uint32_t a = at; a < at + 0x60; a += 2) if (uint32_t w = ld16(a); w >> 12 == 0xD) return ld32((a & ~3u) + 4 + (w & 0xFF) * 4);
+    return 0;
+}
+// The game waits, so one of its routines can be run beside it, on a stack of its own that is put back.
+static int run(int of, int a, int b = 0) {
+    const uint32_t lo = 0x06003C00u, n = 0x400;
+    static uint8_t keep[n];
+    sh2_mem_read(lo, keep, n);
+    SH2Context c{};
+    c.r[4] = (uint32_t)a; c.r[5] = (uint32_t)b; c.r[15] = lo + n - 16;
+    c.imask = 15; c.budget = 1 << 30; c.pr = 0xFFFFFFF0u;
+    sh2_call(c, service(of));
+    sh2_mem_write(lo, keep, n);
+    return (int)c.r[0];
+}
+void unit_work_out(int who) { run(SV_WORK_OUT, who); }
+bool unit_can_wear(int who, int item) { return run(SV_CAN_WEAR, who, item) == 0; }
+
+// Weapon skill: four of a kind, a level, and two bytes of points. X031 has where the levels begin and, for each character and
+// class, 123 bytes with the four kinds and the three arts of each; it is not always in memory, so it is read from the disc.
+static const int kSkill[4] = {0, 70, 150, 250};
+int unit_skill_level(int points) { int l = 0; while (l < 3 && points >= kSkill[l + 1]) ++l; return l; }
+int unit_skill_points(int level) { return kSkill[std::clamp(level, 0, 3)]; }
+static const std::vector<uint8_t>& growth_table() {
+    static std::vector<uint8_t> t;
+    static bool read;
+    if (read) return t;
+    read = true;
+    uint32_t at, size;
+    if (!cdrom_find("X031.BIN", &at, &size)) return t;
+    std::vector<uint8_t> f, raw(2352);
+    for (uint32_t i = 0; i < (size + 2047) / 2048; ++i) { if (!cdrom_read_disc(at + i, raw.data())) return t; f.insert(f.end(), &raw[16], &raw[16] + 2048); }
+    static const uint8_t mark[16] = {0, 0, 0, 70, 0, 0, 0, 150, 0, 0, 0, 250, 0, 0, 0x27, 0x0F};
+    auto it = std::search(f.begin(), f.end(), std::begin(mark), std::end(mark));
+    if (it != f.end()) t.assign(it + 16, f.end());
+    return t;
+}
+void unit_skill_set(int who, int slot, int points) {
+    int at = AT_SKILL + slot * 4, kind = unit_get(who, at), was = unit_get(who, at + 1), level = unit_skill_level(points);
+    if (!kind) return;
+    unit_put(who, at + 1, 1, level);
+    unit_put(who, at + 2, 2, points);
+    if (level == was) return;
+    const std::vector<uint8_t>& t = growth_table();
+    for (size_t r = 0; r + 123 <= t.size() && t[r] != 0xFF; r += 123) {
+        if (t[r] != who || t[r + 1] != unit_get(who, AT_CLASS)) continue;
+        for (int k = 0; k < 4; ++k) if (t[r + 115 + k] == kind)
+            for (int l = 0; l < 3; ++l) unit_put(who, AT_ART + k * 3 + l, 1, l < level ? t[r + 78 + k * 3 + l] : 0);
+        return;
+    }
+}
+
+int item_count() { return g_sf3_scenario < 3 ? 256 : 300; }
+Item item_get(int item) {
+    uint32_t a = list_of(SV_ITEM) + (uint32_t)(item & 0x1FF) * 24;
+    int kind = ld8(a + 2);
+    return {kind, (int8_t)ld8(a + 6), kind >= 10 && kind < 0x7A, kind == 1 && (ld8(a + 3) & 0x20)};
+}
+int spell_levels(int s) {                       // the last ones are summoned, or came with the later scenarios
+    if (s < 1 || (s > 21 && s < 38) || s > 71 || (s > 41 && s < 52) || (s > 55 && s < 62) || s == 66 || s == 69) return 0;
+    if (g_sf3_scenario < 2 && s > 41) return 0;
+    if (g_sf3_scenario < 3 && s > 55) return 0;
+    int n = 0;
+    for (uint32_t a = list_of(SV_SPELL) + (uint32_t)s * 20 + 4; n < 4 && ld32(a) != 0x00010000u; a += 4) ++n;
+    return n;
+}
+
+// Friendship: a byte for every two of the party
+static uint32_t between(int a, int b) { if (a < b) std::swap(a, b); return list_of(SV_FRIEND_ADD) + (uint32_t)(a * (a - 1) / 2 + b); }
+int friend_get(int a, int b) { return (int8_t)ld8(between(a, b)); }
+void friend_set(int a, int b, int v) { st8(between(a, b), (uint32_t)v); }
+int friend_step(int v) { return v >= 45 ? 4 : v >= 30 ? 3 : v >= 20 ? 2 : v >= 10 ? 1 : 0; }
+void party_gold_set(int v) { st32(kGold, (uint32_t)std::clamp(v, 0, kGoldMost)); }
+
+std::vector<uint8_t> party_copy() {
+    std::vector<uint8_t> b(kUnitCount * kUnitSize + kUnitCount * (kUnitCount - 1) / 2 + 4);
+    sh2_mem_read(kUnits, &b[0], kUnitCount * kUnitSize);
+    sh2_mem_read(list_of(SV_FRIEND_ADD), &b[kUnitCount * kUnitSize], kUnitCount * (kUnitCount - 1) / 2);
+    sh2_mem_read(kGold, &b[b.size() - 4], 4);
+    return b;
+}
+void party_restore(const std::vector<uint8_t>& b) {
+    sh2_mem_write(kUnits, &b[0], kUnitCount * kUnitSize);
+    sh2_mem_write(list_of(SV_FRIEND_ADD), &b[kUnitCount * kUnitSize], kUnitCount * (kUnitCount - 1) / 2);
+    sh2_mem_write(kGold, &b[b.size() - 4], 4);
+}
+
+std::wstring game_name(int of, int n) {         // the number of the message of each list's number 0
+    static const uint32_t from[4][5] = {{0x348, 0x314, 0x4D5, 0x19A, 0x6EB}, {0x4FB, 0x4BE, 0x6B9, 0x19F, 0x782}, {0x51C, 0x4D2, 0x71B, 0x19F, 0x81B}, {0x40D, 0x3C0, 0x60C, 0x19F, 0x70C}};
+    std::wstring s = lang_message(from[g_sf3_scenario - 1][of] + (uint32_t)n);
+    return s == L"？" || s == L"？？？" || s == L"未設定" || s == L"未定義" || s == L"Reserve" ? L"" : s;
+}

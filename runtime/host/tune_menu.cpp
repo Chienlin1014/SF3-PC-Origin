@@ -40,6 +40,8 @@ static bool backup() {                              // false: it could not be ma
     return true;
 }
 
+bool tune_backup() { return backup(); }
+
 // ---- the page ----------------------------------------------------------------------------------------------------
 static const wchar_t* const kName[T_ROWS] = {L"戰鬥獲得的經驗值", L"戰鬥獲得的金錢", L"同伴好感度增加", L"摯友判定失敗時", L"升級時的能力成長", L"原版成長資料錯誤",
                                              L"敵人的強度", L"持有金錢", L"角色能力…", L"倍率與成長恢復原版", L"開啟存檔備份資料夾", L"返回"};
@@ -111,7 +113,7 @@ void tune_change(int r, int d, int fast) {
 
 // ---- one of the party -----------------------------------------------------------------------------------------------
 static int g_who = -1;
-static const wchar_t* const kUnit[U_ROWS] = {L"角色", L"等級（只改數字，能力不變）", L"經驗值", L"最大 HP", L"目前 HP", L"最大 MP", L"目前 MP", L"攻擊力", L"防禦力", L"速度", L"移動力", L"運",
+static const wchar_t* const kUnit[U_ROWS] = {L"角色", L"等級（只改數字，能力不變）", L"經驗值", L"最大 HP", L"目前 HP", L"最大 MP", L"目前 MP", L"攻擊力", L"防禦力", L"敏捷度", L"移動力", L"運",
                                              L"HP、MP 全部回復", L"返回"};
 const wchar_t* unit_name(int r) { return kUnit[r]; }
 void unit_open() { Hold h; if (!h.ok) return; auto p = party(); if (std::find(p.begin(), p.end(), g_who) == p.end() && !p.empty()) g_who = p[0]; }

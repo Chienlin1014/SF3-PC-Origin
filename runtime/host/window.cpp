@@ -11,6 +11,7 @@
 #include "text.h"
 #include "tune.h"
 #include "tune_menu.h"
+#include "party_window.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <shobjidl.h>
@@ -184,6 +185,7 @@ static const int kKeyRows = ACT_COUNT + 2;      // the actions, the defaults, ba
 static Page g_page;
 static int g_row, g_col;
 static int page_rows() { return g_page == P_MAIN ? (int)M_ROWS : g_page == P_TUNE ? (int)T_ROWS : g_page == P_UNIT ? (int)U_ROWS : kKeyRows; }
+static bool g_by_pad;                           // the menu is being used with a controller, which the party window has no use for
 static bool g_capture;                          // waiting for the input to use
 static uint32_t g_capture_held;                 // pad inputs that were down when the wait began
 static std::wstring g_osd;
@@ -312,6 +314,18 @@ static std::wstring main_value(int row) {
 static const wchar_t* const kMainName[M_ROWS] = {L"繼續遊戲", L"倍速（移動、對話、戰場）", L"倍速數值", L"音量", L"全螢幕", L"語言", L"中文字型", L"視窗大小", L"畫面比例", L"內部解析度",
                                                  L"畫面濾鏡", L"水面修正（船底沉入水中）", L"搖桿推多少才動", L"數值與難度…", L"按鍵設定…", L"結束遊戲"};
 
+// The party's window: the game waits as it does for the menu, which is there again or not when it closes.
+static bool g_party_alone;
+static void party_open(bool alone) {
+    menu_set(true);
+    for (int i = 0; i < 100 && !tune_ready(); ++i) Sleep(5);        // until the game has stopped
+    if (!tune_ready()) { if (alone) menu_set(false); osd(L"進入遊戲後才能調整"); return; }
+    g_party_alone = alone;
+    if (alone) g_page = P_MAIN;
+    input_clear();
+    party_window_open(g_wnd, [] { input_clear(); if (g_party_alone) menu_set(false); });
+}
+
 enum Nav { N_UP, N_DOWN, N_LEFT, N_RIGHT, N_OK, N_BACK, N_CLEAR };
 static int g_repeats;                           // how often in a row the held direction has come again
 static void menu_nav(int n) {
@@ -334,7 +348,8 @@ static void menu_nav(int n) {
     if (g_page == P_TUNE) {
         if (n == N_BACK || (n == N_OK && g_row == T_BACK)) { g_page = P_MAIN; g_row = M_TUNE; return; }
         if (n == N_OK && g_row == T_UNITS) {
-            if (tune_ready()) { unit_open(); g_page = P_UNIT; g_row = 0; } else osd(L"進入遊戲後才能調整");
+            if (!g_by_pad) party_open(false);
+            else if (tune_ready()) { unit_open(); g_page = P_UNIT; g_row = 0; } else osd(L"進入遊戲後才能調整");
             return;
         }
         bool act = g_row == T_RESET || g_row == T_BACKUPS;          // these are done, not turned
@@ -451,7 +466,7 @@ static void draw_menu(float w, float h) {
 
 // ---- the menu bar ------------------------------------------------------------------------------------------
 // Everything a mouse can reach at the top of the window, with the keys that do the same beside it.
-enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_NONE,
+enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_NONE,
        ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000 };
 static std::wstring keys_of(int action) {
     std::wstring s;
@@ -545,7 +560,8 @@ static void bar_fill(HMENU m, int which) {
         add(ID_NONE, L"人名與存檔兩種語言通用，隨時可以切換");
         break;
     case 6:
-        add(ID_TUNE, L"調整數值與難度…（角色能力、金錢、敵人強度）");
+        add(ID_PARTY, L"角色資料…（能力、裝備、魔法、熟練度、友情）");
+        add(ID_TUNE, L"調整數值與難度…");
         line();
         for (int v : {100, 150, 200, 300}) add(ID_EXP + v, L"經驗值 " + (v == 100 ? L"1×（原版）" : times(v)), g_tune.exp == v, true);
         line();
@@ -624,6 +640,7 @@ static void bar_command(int id) {
     case ID_WATER: g_conf.water ^= 1; osd(g_conf.water ? L"水面修正：開" : L"水面修正：關"); break;
     case ID_KEYS: menu_set(true); g_page = P_KEYS; g_row = g_col = 0; g_capture = false; break;
     case ID_TUNE: menu_set(true); g_page = P_TUNE; g_row = 0; g_capture = false; break;
+    case ID_PARTY: party_open(!g_menu_open); break;
     case ID_KEEP: tune_change(T_KEEP, 1, 0); break;
     case ID_GROWTH: tune_change(T_GROWTH, 1, 0); break;
     case ID_FIX: tune_change(T_FIX, 1, 0); break;
@@ -758,6 +775,7 @@ static void poll_actions() {
     uint32_t pads = input_pads(), a = input_actions(), edge = a & ~was, pe = pads & ~was_pad;
     bool open = g_menu_open;
     was = a;
+    if (party_window()) { was_pad = pads; return; }
     auto bit = [](int c) { return 1u << c; };
     if (g_capture) {
         g_capture_held &= pads;
@@ -778,9 +796,11 @@ static void poll_actions() {
             else if ((pads & d.bits) && t >= repeat) { ++g_repeats; menu_nav(d.nav); repeat = t + 90; }
         }
         if (pe & (bit(PAD_A) | bit(PAD_B) | bit(PAD_X))) g_repeats = 0;
+        g_by_pad = true;
         if (pe & bit(PAD_A)) menu_nav(N_OK);
         else if (pe & bit(PAD_B)) menu_nav(N_BACK);
         else if (pe & bit(PAD_X)) menu_nav(N_CLEAR);
+        g_by_pad = false;
     }
     was_pad = pads;
     if ((edge >> ACT_MENU & 1) && open == g_menu_open) {
@@ -826,7 +846,7 @@ static void window_thread() {
     ULONGLONG status_at = 0;
     for (;;) {
         MSG m;
-        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&m); DispatchMessageW(&m); }
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) if (!party_window_message(m)) { TranslateMessage(&m); DispatchMessageW(&m); }
         poll_actions();
         if (GetTickCount64() >= status_at) {
             status_at = GetTickCount64() + 1000;

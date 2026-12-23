@@ -13,6 +13,7 @@ void unit_open();                                   // starts at the first of th
 bool tune_ready();                                  // a game is going on, and it waits for the menu
 std::wstring tune_foot(int row);                    // what the row does, for the bottom line
 std::string backup_dir();
+bool tune_backup();                                 // copies the saves; false: it could not, and nothing may be changed
 extern void osd(const std::wstring& s);             // window.cpp: a short message
 // The game's side, while it waits for the menu: the menu may use its memory between these two (window.cpp).
 bool game_hold();
