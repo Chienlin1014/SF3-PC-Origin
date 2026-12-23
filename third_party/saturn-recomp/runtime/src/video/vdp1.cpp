@@ -719,4 +719,6 @@ void vdp1_state(State& s) {
     s(g_dil), s(g_draw_fb), s(g_reg), s(g_change_pending), s(g_erase_pending), s(g_erase_field), s(g_drawing);
     s(g_draw_end), s(g_frame_changes), s(g_draws);
     s(g_sys_x), s(g_sys_y), s(g_ux0), s(g_uy0), s(g_ux1), s(g_uy1), s(g_local_x), s(g_local_y), s(g_fb8);
+    const int now[8] = {g_sys_x, g_sys_y, g_ux0, g_uy0, g_ux1, g_uy1, g_local_x, g_local_y};      // SF3-PC-Origin
+    if (s.loading) sf3_vdp1_loaded(g_fb[0], g_fb[1], now);
 }

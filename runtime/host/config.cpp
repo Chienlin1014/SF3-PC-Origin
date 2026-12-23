@@ -10,9 +10,9 @@
 
 Config g_conf;
 const char* const kActionId[ACT_COUNT] = {"up", "down", "left", "right", "a", "b", "c", "x", "y", "z", "l", "r", "start",
-                                          "speed", "menu", "fullscreen", "screenshot"};
+                                          "speed", "menu", "fullscreen", "screenshot", "quicksave", "quickload"};
 const wchar_t* const kActionName[ACT_COUNT] = {L"上", L"下", L"左", L"右", L"A 鍵", L"B 鍵（取消）", L"C 鍵（確定）", L"X 鍵", L"Y 鍵", L"Z 鍵",
-                                               L"L 鍵", L"R 鍵", L"START", L"切換倍速", L"開啟選單", L"全螢幕", L"擷取畫面"};
+                                               L"L 鍵", L"R 鍵", L"START", L"切換倍速", L"開啟選單", L"全螢幕", L"擷取畫面", L"即時存檔", L"即時讀檔"};
 static const wchar_t* const kPadName[PAD_COUNT] = {L"十字上", L"十字下", L"十字左", L"十字右", L"選單鍵 ☰", L"檢視鍵 ⧉", L"左搖桿按下", L"右搖桿按下", L"LB", L"RB",
                                                    nullptr, nullptr, L"A", L"B", L"X", L"Y", L"LT", L"RT", L"左搖桿上", L"左搖桿下", L"左搖桿左", L"左搖桿右",
                                                    L"右搖桿上", L"右搖桿下", L"右搖桿左", L"右搖桿右"};
@@ -31,10 +31,10 @@ std::wstring key_name(int vk) {
 
 void Config::default_keys() {
     static const int k[ACT_COUNT][kBinds] = {{VK_UP, 0}, {VK_DOWN, 0}, {VK_LEFT, 0}, {VK_RIGHT, 0}, {'Z', 0}, {'X', VK_BACK}, {'C', VK_SPACE},
-                                             {'A', 0}, {'S', 0}, {'D', 0}, {'Q', 0}, {'W', 0}, {VK_RETURN, 0}, {VK_TAB, 0}, {VK_ESCAPE, 0}, {VK_F11, 0}, {VK_F12, 0}};
+                                             {'A', 0}, {'S', 0}, {'D', 0}, {'Q', 0}, {'W', 0}, {VK_RETURN, 0}, {VK_TAB, 0}, {VK_ESCAPE, 0}, {VK_F11, 0}, {VK_F12, 0}, {VK_F1, 0}, {VK_F2, 0}};
     static const int p[ACT_COUNT][kBinds] = {{PAD_UP, PAD_LS_UP}, {PAD_DOWN, PAD_LS_DOWN}, {PAD_LEFT, PAD_LS_LEFT}, {PAD_RIGHT, PAD_LS_RIGHT}, {PAD_X, -1},
                                              {PAD_B, -1}, {PAD_A, -1}, {PAD_LT, -1}, {PAD_Y, -1}, {PAD_RT, -1}, {PAD_LB, -1}, {PAD_RB, -1}, {PAD_START, -1},
-                                             {PAD_R3, -1}, {PAD_BACK, -1}, {-1, -1}, {-1, -1}};
+                                             {PAD_R3, -1}, {PAD_BACK, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}};
     std::memcpy(key, k, sizeof key);
     std::memcpy(pad, p, sizeof pad);
 }
@@ -55,6 +55,7 @@ void config_load() {
     g_tune.fix = 1;                 // a wrong number of the original's: put right unless the player wants it back
     std::ifstream f(exe_dir() + "settings.ini");
     std::string l;
+    bool said[ACT_COUNT] = {};
     while (std::getline(f, l)) {
         while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
         size_t e = l.find('=');
@@ -74,11 +75,15 @@ void config_load() {
             int x = pad ? -1 : 0, y = x;
             std::sscanf(v.c_str(), "%d,%d", &x, &y);
             int* to = pad ? g_conf.pad[a] : g_conf.key[a];
+            if (!pad) said[a] = true;
             int hi = pad ? PAD_COUNT - 1 : 255, lo = pad ? -1 : 0;
             to[0] = x < lo || x > hi ? lo : x;
             to[1] = y < lo || y > hi ? lo : y;
         }
     }
+    // settings of an earlier version: an action it did not have leaves its keys to those the player gave them to
+    for (int a = 0; a < ACT_COUNT; ++a) if (!said[a]) for (int& k : g_conf.key[a])
+        for (int o = 0; o < ACT_COUNT; ++o) if (said[o] && (g_conf.key[o][0] == k || g_conf.key[o][1] == k)) k = 0;
 #ifdef SF3_NATIVE
     if (g_sf3_scenario) g_conf.disc = g_conf.discs[g_sf3_scenario - 1];
 #endif

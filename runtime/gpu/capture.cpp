@@ -26,6 +26,8 @@ void sf3_video_line(int line) {
     for (int i = 0; i < kLineWords; ++i) to[i] = (uint32_t)g_vdp2_regs[i * 4] << 24 | g_vdp2_regs[i * 4 + 1] << 16 | g_vdp2_regs[i * 4 + 2] << 8 | g_vdp2_regs[i * 4 + 3];
 }
 
+void sf3_video_loaded() { for (int i = 0; i < 256; ++i) sf3_video_line(i); }
+
 void video_state_take(VideoState& s) {
     static const int across[8] = {320, 352, 640, 704, 320, 352, 640, 704};
     uint32_t tvmd = g_lines[0][0] >> 16;
@@ -39,7 +41,7 @@ void video_state_take(VideoState& s) {
     s.regs.assign(&g_lines[0][0], &g_lines[0][0] + 256 * kLineWords);
     vdp1_stream_take(s.vdp1);
     s.shown = vdp1_shown();
-    s.own_sprites = !g_sf3_soft_sprites && s.vdp1.plain && s.width <= 352 && !g_double && !(vdp1_reg_read(0, 2) & 7);
+    s.own_sprites = !g_sf3_soft_sprites && vdp1_stream_whole(s.shown) && s.vdp1.plain && s.width <= 352 && !g_double && !(vdp1_reg_read(0, 2) & 7);
     s.sprite_w = s.width > 352 ? 1024 : 512;
     s.sprite_h = g_double ? 512 : 256;
     if (s.own_sprites) return;

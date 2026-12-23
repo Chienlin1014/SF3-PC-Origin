@@ -103,6 +103,8 @@ void slave_off();                   // SSHOFF: held in reset
 void slave_idle_check(uint32_t ftcsr);   // the slave read its FTCSR: yield if nothing is there
 void slave_kick();                  // SINIT: the slave's input capture, and the CPU to it
 void master_poll_devices();
+struct StateLoaded {};              // SF3-PC-Origin: thrown when a state was loaded into a run: it goes on at g_master.pc
+void state_drop_slave();            // ... before that: what the slave was at is given up
 bool state_slave_busy();            // the slave is on: no dump can be taken (state.cpp)
 
 // ---- dumps of the machine (state.cpp; state.h for the parts) ----------------------------------

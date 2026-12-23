@@ -228,8 +228,8 @@ static bool next(SH2Context& c, int which) {
 }
 
 // In a state file: the rest of each message
+static Codes rest[2];
 void text_state(State& s) {
-    static Codes rest[2];
     for (int i = 0; i < 2; ++i) {
         if (!s.loading) { rest[i].clear(); if (const uint16_t* p = g_stream[i].p) { while (*p) rest[i].push_back(*p++); rest[i].push_back(0); } }
         s.vec(rest[i]);
@@ -270,6 +270,25 @@ bool sh2_enter(SH2Context& c, uint32_t at) {
 
 static uint16_t g_drawing;                                      // the character being drawn
 static uint8_t g_drawing_width;
+
+// ... and which characters are in VDP1's memory, and what our codes stood for: another version's lang/ numbers them another way
+void letters_state(State& s) {
+    std::vector<uint16_t> chars = g_chars;
+    s.vec(chars);
+    if (s.loading && chars != g_chars) {
+        std::unordered_map<uint16_t, uint16_t> code;
+        for (size_t i = 0; i < g_chars.size(); ++i) code[g_chars[i]] = (uint16_t)(0x4000 + i);
+        for (Codes& r : rest) for (uint16_t& c : r) if (c >= 0x4000) { auto it = c - 0x4000u < chars.size() ? code.find(chars[c - 0x4000]) : code.end(); c = it == code.end() ? '?' : it->second; }
+    }
+    s(g_plain), s(g_drawing), s(g_drawing_width);
+    struct Kept { uint32_t at; TextGlyph g; };
+    std::vector<Kept> kept;
+    if (!s.loading) for (uint32_t i = 0; i < 0x80000 / 8; ++i) if (g_text_at[i].ch) kept.push_back({i, g_text_at[i]});
+    s.vec(kept);
+    if (!s.loading) return;
+    std::memset(g_text_at, 0, sizeof g_text_at);
+    for (const Kept& k : kept) if (k.at < 0x80000 / 8) g_text_at[k.at] = k.g;
+}
 uint32_t text_sum(const uint8_t* p) {
     uint32_t h = 2166136261u;
     for (int i = 0; i < 128; ++i) h = (h ^ p[i]) * 16777619u;

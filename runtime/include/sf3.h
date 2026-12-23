@@ -25,4 +25,11 @@ bool sf3_present();                         // a field is complete: true if the 
 void host_fatal(const char* what);
 int sf3_launcher();                         // runtime/native/launcher.cpp: the first window of the player's build
 bool sf3_start(const std::string& args);    // this program again
+// The player's quick save: the whole machine in saves/quick/, apart from the saves the game makes itself (state.cpp).
+enum { QUICK_SAVE = 1, QUICK_LOAD, QUICK_LOAD_LAST };                                  // the last one: the one before the newest
+enum { QUICK_SAVED = 1, QUICK_LOADED, QUICK_NONE, QUICK_BROKEN, QUICK_OTHER, QUICK_NOT_NOW, QUICK_NOT_WRITTEN };
+void sf3_quick(int what);                   // from any thread; it is done at the game's next safe moment
+int  sf3_quick_said();                      // how it went, once; 0: nothing new
+std::string sf3_quick_file(bool last);      // where it is
+void sf3_video_loaded();                    // another moment's memories are in: the picture is to be made from them
 std::string exe_dir();                      // with a slash at its end

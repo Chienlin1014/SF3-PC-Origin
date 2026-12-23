@@ -180,7 +180,7 @@ static HMENU g_bar;                             // the menu bar; a full screen g
 
 // ---- the menu ----------------------------------------------------------------------------------------
 enum Page { P_MAIN, P_KEYS, P_TUNE, P_UNIT };
-enum MainRow { M_BACK, M_SPEED_ON, M_SPEED, M_VOLUME, M_FULL, M_LANG, M_FONT, M_WINDOW, M_WIDE, M_DETAIL, M_FILTER, M_WATER, M_DEAD, M_TUNE, M_KEYS, M_QUIT, M_ROWS };
+enum MainRow { M_BACK, M_QSAVE, M_QLOAD, M_SPEED_ON, M_SPEED, M_VOLUME, M_FULL, M_LANG, M_FONT, M_WINDOW, M_WIDE, M_DETAIL, M_FILTER, M_WATER, M_DEAD, M_TUNE, M_KEYS, M_QUIT, M_ROWS };
 static const int kKeyRows = ACT_COUNT + 2;      // the actions, the defaults, back
 static Page g_page;
 static int g_row, g_col;
@@ -277,6 +277,22 @@ static void font_pick() {                       // any font of the computer
     if (u[0]) g_conf.font = u;
 }
 
+// The quick save: the game's side does it at its next safe moment and says how it went.
+static std::wstring quick_time(bool last) {     // when it was made; empty: there is none
+    WIN32_FILE_ATTRIBUTE_DATA d;
+    FILETIME l;
+    SYSTEMTIME t;
+    if (!GetFileAttributesExA(sf3_quick_file(last).c_str(), GetFileExInfoStandard, &d) || !FileTimeToLocalFileTime(&d.ftLastWriteTime, &l) || !FileTimeToSystemTime(&l, &t)) return L"";
+    wchar_t s[64];
+    swprintf(s, 64, L"%d/%d %02d:%02d:%02d", t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    return s;
+}
+static void quick_say() {
+    static const wchar_t* const said[] = {nullptr, L"已即時存檔", L"已回到即時存檔的地方", L"還沒有即時存檔", L"即時存檔的檔案不完整，沒有讀取",
+                                          L"這份即時存檔是別的版本存的，不能讀取", L"現在不能即時存讀，請稍後再試", L"即時存檔寫不進去，請檢查磁碟空間"};
+    if (int k = sf3_quick_said()) osd(said[k]);
+}
+
 static void main_change(int row, int d) {
     switch (row) {
     case M_SPEED_ON: speed_toggle(); break;
@@ -296,6 +312,7 @@ static void main_change(int row, int d) {
 static std::wstring main_value(int row) {
     wchar_t s[64] = L"";
     switch (row) {
+    case M_QLOAD: { std::wstring t = quick_time(false); return t.empty() ? L"（沒有）" : t; }
     case M_SPEED_ON: return g_conf.speed_on ? L"開" : L"關";
     case M_SPEED: return times(g_conf.speed);
     case M_VOLUME: swprintf(s, 64, L"%d%%", g_conf.volume); break;
@@ -311,7 +328,7 @@ static std::wstring main_value(int row) {
     }
     return s;
 }
-static const wchar_t* const kMainName[M_ROWS] = {L"繼續遊戲", L"倍速（移動、對話、戰場）", L"倍速數值", L"音量", L"全螢幕", L"語言", L"中文字型", L"視窗大小", L"畫面比例", L"內部解析度",
+static const wchar_t* const kMainName[M_ROWS] = {L"繼續遊戲", L"即時存檔", L"即時讀檔", L"倍速（移動、對話、戰場）", L"倍速數值", L"音量", L"全螢幕", L"語言", L"中文字型", L"視窗大小", L"畫面比例", L"內部解析度",
                                                  L"畫面濾鏡", L"水面修正（船底沉入水中）", L"搖桿推多少才動", L"數值與難度…", L"按鍵設定…", L"結束遊戲"};
 
 // The party's window: the game waits as it does for the menu, which is there again or not when it closes.
@@ -338,6 +355,7 @@ static void menu_nav(int n) {
         if (n == N_BACK) menu_set(false);
         if (n == N_OK) {
             if (g_row == M_BACK) menu_set(false);
+            else if (g_row == M_QSAVE || g_row == M_QLOAD) { sf3_quick(g_row == M_QSAVE ? QUICK_SAVE : QUICK_LOAD); menu_set(false); }
             else if (g_row == M_KEYS) { g_page = P_KEYS; g_row = g_col = 0; }
             else if (g_row == M_TUNE) { g_page = P_TUNE; g_row = 0; }
             else if (g_row == M_QUIT) g_quit = true;
@@ -436,7 +454,7 @@ static void draw_menu(float w, float h) {
         if (g_page != P_KEYS) {
             text(g_page == P_MAIN ? kMainName[r] : g_page == P_TUNE ? tune_name(r) : unit_name(r), x, ty, in, fs, c);
             std::wstring v = g_page == P_MAIN ? main_value(r) : g_page == P_TUNE ? tune_value(r) : unit_value(r);
-            if (sel && !v.empty()) v = L"◀  " + v + L"  ▶";
+            if (sel && !v.empty() && !(g_page == P_MAIN && r == M_QLOAD)) v = L"◀  " + v + L"  ▶";
             if (!v.empty()) text(v, x, ty, in, fs, sel ? 0xF2D27A : 0x9FB6CC, 2);
             if (sel) {                              // where its left arrow is
                 ComPtr<IDWriteTextFormat> f;
@@ -466,7 +484,7 @@ static void draw_menu(float w, float h) {
 
 // ---- the menu bar ------------------------------------------------------------------------------------------
 // Everything a mouse can reach at the top of the window, with the keys that do the same beside it.
-enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_NONE,
+enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE,
        ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000 };
 static std::wstring keys_of(int action) {
     std::wstring s;
@@ -489,6 +507,14 @@ static void bar_fill(HMENU m, int which) {
     switch (which) {
     case 0:
         add(ID_MENU, L"遊戲內選單" + keys_of(ACT_MENU));
+        line();
+        {
+            std::wstring t = quick_time(false), l = quick_time(true);
+            add(ID_QSAVE, L"即時存檔" + keys_of(ACT_QSAVE));
+            add(t.empty() ? ID_NONE : ID_QLOAD, L"即時讀檔（" + (t.empty() ? L"沒有" : t) + L"）" + keys_of(ACT_QLOAD));
+            add(l.empty() ? ID_NONE : ID_QLAST, L"讀取前一份即時存檔（" + (l.empty() ? L"沒有" : l) + L"）");
+        }
+        line();
         add(ID_SHOT, L"擷取畫面" + keys_of(ACT_SHOT));
         add(ID_SHOTS, L"開啟截圖資料夾");
         line();
@@ -612,6 +638,7 @@ static void bar_command(int id) {
     else switch (id) {
     case ID_MENU: menu_set(!g_menu_open); break;
     case ID_SHOT: g_grab = true; break;
+    case ID_QSAVE: case ID_QLOAD: case ID_QLAST: sf3_quick(id == ID_QSAVE ? QUICK_SAVE : id == ID_QLOAD ? QUICK_LOAD : QUICK_LOAD_LAST); menu_set(false); break;
     case ID_SHOTS: {
         std::string d = exe_dir() + "screenshots";
         CreateDirectoryA(d.c_str(), nullptr);
@@ -808,6 +835,8 @@ static void poll_actions() {
     }
     if (edge >> ACT_SHOT & 1) g_grab = true;
     if (g_menu_open || open) return;
+    if (edge >> ACT_QSAVE & 1) sf3_quick(QUICK_SAVE);
+    if (edge >> ACT_QLOAD & 1) sf3_quick(QUICK_LOAD);
     if (edge >> ACT_SPEED & 1) speed_toggle();
     if (edge >> ACT_FULLSCREEN & 1) set_fullscreen(!g_conf.fullscreen);
 }
@@ -848,6 +877,7 @@ static void window_thread() {
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) if (!party_window_message(m)) { TranslateMessage(&m); DispatchMessageW(&m); }
         poll_actions();
+        quick_say();
         if (GetTickCount64() >= status_at) {
             status_at = GetTickCount64() + 1000;
             wchar_t s[300], gpu[200];

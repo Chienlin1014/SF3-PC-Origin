@@ -71,3 +71,4 @@ void sound_state(State& s);
 void scsp_state(State& s);
 void tasks_state(State& s);
 void text_state(State& s);
+void letters_state(State& s);     // after it

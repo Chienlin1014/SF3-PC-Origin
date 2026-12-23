@@ -8,6 +8,7 @@
 
 static std::mutex g_mu;
 static Vdp1Stream g_stream;
+static bool g_whole[2] = {true, true};
 static struct { int sys[2] = {319, 223}, user[4] = {0, 0, 319, 223}, local[2] = {0, 0}; } g_state;     // lives on from list to list
 
 static void push(Vdp1Pass&& p, bool plain) {
@@ -27,6 +28,7 @@ void vdp1_stream_take(Vdp1Stream& s) {
 void sf3_vdp1_fill(int fb, int x0, int y0, int x1, int y1, uint16_t v) {
     if (x1 < x0 || y1 < y0) return;
     std::lock_guard<std::mutex> l(g_mu);
+    if (x0 <= 0 && y0 <= 0 && x1 >= 319 && y1 >= 223) g_whole[fb] = true;
     if (x0 <= 0 && y0 <= 0 && x1 >= 319 && y1 >= 223)      // nothing drawn on it before matters any more
         g_stream.passes.erase(std::remove_if(g_stream.passes.begin(), g_stream.passes.end(), [&](const Vdp1Pass& p) { return p.fb == fb; }), g_stream.passes.end());
     if (g_stream.passes.empty() || g_stream.passes.back().fb != fb || g_stream.passes.back().vram) { g_stream.passes.emplace_back(); g_stream.passes.back().fb = fb; }
@@ -34,6 +36,23 @@ void sf3_vdp1_fill(int fb, int x0, int y0, int x1, int y1, uint16_t v) {
     s.a[0] = x0; s.a[1] = y0; s.c[0] = x1; s.c[1] = y1;
     s.mode = 4 << 16; s.colour = v;
     g_stream.passes.back().shapes.push_back(s);
+}
+
+bool vdp1_stream_whole(int fb) { std::lock_guard<std::mutex> l(g_mu); return g_whole[fb & 1]; }
+
+// What is on the framebuffers of a state came from lists that are gone. One of a single colour is cleared here too; the
+// other is shown as the chip's emulation has it until the game clears it or draws over all of it, a field or two later.
+void sf3_vdp1_loaded(const uint16_t* fb0, const uint16_t* fb1, const int now[8]) {
+    std::copy(now, now + 2, g_state.sys); std::copy(now + 2, now + 6, g_state.user); std::copy(now + 6, now + 8, g_state.local);
+    { std::lock_guard<std::mutex> l(g_mu); g_stream.passes.clear(); }
+    for (int i = 0; i < 2; ++i) {
+        const uint16_t* p = i ? fb1 : fb0;
+        bool one = true;
+        for (int y = 0; y < 256 && one; ++y) for (int x = 0; x < 352 && one; ++x) one = p[y * 512 + x] == p[0];
+        sf3_vdp1_fill(i, 0, 0, 511, 255, one ? p[0] : 0);
+        std::lock_guard<std::mutex> l(g_mu);
+        g_whole[i] = one;
+    }
 }
 
 void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram) {
@@ -120,5 +139,10 @@ void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram) {
         at = next & 0x7FFFF;
     }
     water_mark(p);
+    if (!p.shapes.empty()) {                    // the game clears the picture so: a plate over all of it comes first
+        const Vdp1Shape& s = p.shapes[0];
+        bool plate = (s.mode >> 16 & 15) == 0 && (s.mode & 0x547) == 0x40;       // its 0 drawn too, not mixed, no mesh, not clipped
+        if (plate && s.a[0] <= 0 && s.a[1] <= 0 && s.c[0] >= 319 && s.c[1] >= 223) { std::lock_guard<std::mutex> l(g_mu); g_whole[fb] = true; }
+    }
     push(std::move(p), (regs[0] & 7) == 0 && !(regs[1] & 8));
 }

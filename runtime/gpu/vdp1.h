@@ -23,4 +23,6 @@ void water_mark(Vdp1Pass& p);                    // water.cpp
 // From the chip's emulation, as it happens
 void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram);
 void sf3_vdp1_fill(int fb, int x0, int y0, int x1, int y1, uint16_t v);     // both ends in it
+void sf3_vdp1_loaded(const uint16_t* fb0, const uint16_t* fb1, const int now[8]);     // a state: both framebuffers and the lists' settings
+bool vdp1_stream_whole(int fb);                 // all that is on a framebuffer has come as passes
 void vdp1_stream_take(Vdp1Stream& s);           // what came since the last time, added at the end

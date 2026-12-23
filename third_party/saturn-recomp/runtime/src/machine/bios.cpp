@@ -537,21 +537,25 @@ static bool bup_call(SH2Context& c, uint32_t k) {
 }
 
 // The saves as the game has them; the file is written as usual when they change.
+// SF3-PC-Origin: a quick save goes back in the game, not in the saves the player has made since: those stay.
+bool g_state_keep_saves;
 void bios_state(State& s) {
+    const bool keep = s.loading && g_state_keep_saves, loaded = g_bup_loaded, changed = g_bup_changed;
     s(g_first_read), s(g_pal), s(g_uint), s(g_uipr), s(g_sem);
     s(g_bup_loaded), s(g_bup_changed);
     for (g_dev = 0; g_dev < 2; ++g_dev) {
         uint64_t n = g_bup.size();
         s(n);
-        if (s.loading) g_bup.clear();
+        if (s.loading && !keep) g_bup.clear();
         auto it = g_bup.begin();
         for (uint64_t k = 0; k < n; ++k) {
             std::string name;
             BupFile b;
             if (!s.loading) name = it->first, b = it->second, ++it;
             s.str(name), s.str(b.comment), s(b.language), s(b.date), s.vec(b.data);
-            if (s.loading) g_bup[name] = b;
+            if (s.loading && !keep) g_bup[name] = b;
         }
     }
+    if (keep) g_bup_loaded = loaded, g_bup_changed = changed;
     g_dev = 0;
 }

@@ -23,6 +23,7 @@
 - `bios.cpp`：備份記憶體分成主機（32 KB）與記憶卡匣（4 Mbit）兩個裝置，存檔為 `SAVE.bup`、`SAVE-cart.bup`；容量不足、超出目錄、格式化的回應依規格修正。
 - `machine.cpp`、`state.cpp`、`sound.cpp`：狀態檔可在本專案的分派核心存取（副 CPU 等待中也可以），以產品編號確認是同一片光碟，含音效時鐘；
   新增多點的 `--state-at A,B,...`，`--state-out` 路徑中的 `%` 換成 VBlank。
+- `state.cpp`、`machine.cpp`、`bios.cpp`、`vdp1.cpp`：遊玩中的即時存檔與讀檔（F1／F2）：檔案先驗證再套用，兩顆 CPU 都放棄原本執行到的位置後接續；備份記憶體不跟著退回；`#` 換成第幾份。
 - `video.cpp`、`scu.cpp`：DMA 的追蹤訊息附上 VBlank 與掃描線；`app/main.cpp`：新增 `--gpu-late-memory`。
 - `app/main.cpp`：新增 `--wide DOTS`；`machine.cpp`：寬畫面時主 CPU 花費的時間以 7/8 計，抵掉兩側多算的部分（4:3 時不變）。
 - `app/main.cpp`：新增 `--lang`、`--font`，啟動時載入 `lang/`；`cdrom.cpp`：讀出的磁區先經過翻譯的圖檔替換；`state.cpp`：狀態檔多記錄翻譯讀到哪裡（可省略，舊檔仍可讀）。

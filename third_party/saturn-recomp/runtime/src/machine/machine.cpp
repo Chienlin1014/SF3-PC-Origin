@@ -433,7 +433,16 @@ static void watch_for_stalls() {
     }
 }
 
-bool state_slave_busy() { return g_slave_on && !(g_slave_idle && sh2_slave_known()); }     // SF3-PC-Origin
+// SF3-PC-Origin. After a load the slave is where the state has it until its next turn.
+bool state_slave_busy() { return g_slave_on && !(g_slave_idle && (g_slave_from || sh2_slave_known())); }
+void state_drop_slave() {
+    if (g_slave_on) {
+        g_slave_on = false;
+        g_slave_reset = true;
+        to_slave();                 // it unwinds and parks
+    }
+    g_slave_from = 0;
+}
 
 static void slave_thread() {
     if (g_slave_thread) return;
@@ -685,6 +694,8 @@ int saturn_main(const SaturnConfig& cfg) {
         } catch (ProgramStart& s) {
             entry = s.addr;
             if (cfg.stop_starts && g_starts >= cfg.stop_starts) { g_stop_why = "program-start limit"; break; }
+        } catch (StateLoaded&) {        // SF3-PC-Origin
+            entry = g_master.pc;
         } catch (RunStop&) {
             break;
         }
