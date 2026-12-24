@@ -1,10 +1,10 @@
 """Makes dist/SF3-PC-Origin/, what a player gets:  python -X utf8 tools/package.py
 The program, the converter with its own copy of this computer's Python (PSF licence, which lets it be passed on), the
 translation. Nothing of the game: every player's own discs are converted on the player's computer."""
-import glob, os, py_compile, shutil, sys, zipfile
+import glob, os, py_compile, re, shutil, sys, zipfile
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(R)
 OUT = 'dist/SF3-PC-Origin/'
-CONVERTER = ('convert', 'analyze', 'emit', 'native', 'isa', 'image', 'faces', 'portraits')
+CONVERTER = ('convert', 'analyze', 'emit', 'native', 'isa', 'image', 'faces', 'portraits', 'update')
 LEFT_OUT = {'test', 'idlelib', 'tkinter', 'ensurepip', 'lib2to3', 'turtledemo', 'site-packages', '__pycache__', 'venv', 'pydoc_data', 'curses', 'sqlite3', 'dbm', 'distutils', 'unittest', 'wsgiref', 'xmlrpc', '_pyrepl', 'msilib'}
 PYD = ('_socket', 'select', '_multiprocessing', '_queue', '_overlapped', '_asyncio', '_ctypes', 'unicodedata')
 
@@ -54,8 +54,10 @@ def main():
     assert not bad, bad
     n = sum(os.path.getsize(f) for f in glob.glob(OUT + '**/*', recursive=True) if os.path.isfile(f))
     print(OUT, n >> 20, 'MB')
-    if '--zip' in sys.argv:
-        shutil.make_archive('dist/' + sys.argv[sys.argv.index('--zip') + 1], 'zip', 'dist', 'SF3-PC-Origin')
+    if '--zip' in sys.argv:                     # its name is what a player's program looks for (runtime/native/update.cpp)
+        v = re.search(r'SF3_VERSION "([\d.]+)"', open('runtime/include/version.h').read())[1]
+        assert v.encode() in open('build/native/native.exe', 'rb').read(), 'build first: the program is not v' + v
+        shutil.make_archive('dist/SF3-PC-Origin_v' + v, 'zip', 'dist', 'SF3-PC-Origin'); print('dist/SF3-PC-Origin_v%s.zip' % v)
 
 
 main()

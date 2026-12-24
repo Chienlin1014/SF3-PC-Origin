@@ -49,7 +49,7 @@ std::string exe_dir() {
 
 struct Num { const char* name; int Config::*v; int lo, hi; };
 static const Num kNums[] = {{"speed", &Config::speed, 100, 150}, {"volume", &Config::volume, 0, 100}, {"window", &Config::window, 1, 8},
-                            {"detail", &Config::detail, 0, 8}, {"wide", &Config::wide, 0, 1}, {"water", &Config::water, 0, 1}, {"lang", &Config::lang, 0, 1}, {"faces", &Config::faces, 0, 1}, {"bold", &Config::bold, 0, 1}, {"filter", &Config::filter, 0, 1}, {"deadzone", &Config::deadzone, 5, 90}};
+                            {"detail", &Config::detail, 0, 8}, {"wide", &Config::wide, 0, 1}, {"water", &Config::water, 0, 1}, {"lang", &Config::lang, 0, 1}, {"faces", &Config::faces, 0, 1}, {"bold", &Config::bold, 0, 1}, {"filter", &Config::filter, 0, 1}, {"update_check", &Config::update_check, 0, 1}, {"deadzone", &Config::deadzone, 5, 90}};
 
 void config_load() {
     g_tune.fix = 1;                 // a wrong number of the original's: put right unless the player wants it back
@@ -64,6 +64,7 @@ void config_load() {
         if (k == "disc") g_conf.disc = v;
         for (int i = 0; i < 4; ++i) if (k == "disc" + std::to_string(i + 1)) g_conf.discs[i] = v;
         if (k == "font") g_conf.font = v;
+        if (k == "update_skip") g_conf.update_skip = v;
         if (k == "tune") tune_set(v);
         if (k == "fullscreen") g_conf.fullscreen = v == "1";
         if (k == "speed_on") g_conf.speed_on = v == "1";
@@ -95,6 +96,7 @@ void config_save() {
     if (!f) return;
     std::fprintf(f, "; SF3-PC-Origin settings\ndisc=%s\nfont=%s\nfullscreen=%d\nspeed_on=%d\ntune=%s\n", g_conf.disc.c_str(), g_conf.font.c_str(), g_conf.fullscreen, g_conf.speed_on, tune_text().c_str());
     for (int i = 0; i < 4; ++i) if (!g_conf.discs[i].empty()) std::fprintf(f, "disc%d=%s\n", i + 1, g_conf.discs[i].c_str());
+    if (!g_conf.update_skip.empty()) std::fprintf(f, "update_skip=%s\n", g_conf.update_skip.c_str());
     for (const Num& n : kNums) std::fprintf(f, "%s=%d\n", n.name, g_conf.*n.v);
     std::fprintf(f, "; keys are Windows virtual-key codes, pads are numbered as in config.h\n");
     for (int a = 0; a < ACT_COUNT; ++a) {

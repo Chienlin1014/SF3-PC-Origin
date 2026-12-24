@@ -12,6 +12,7 @@ saves/
 logs/
 screenshots/
 settings.ini
+update/
 *.bin
 !lang/font12.bin
 *.sf3

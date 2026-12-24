@@ -3,6 +3,8 @@
 #include "sf3.h"
 #include "config.h"
 #include "saves_window.h"
+#include "update.h"
+#include "version.h"
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
@@ -24,14 +26,14 @@ using Microsoft::WRL::ComPtr;
 struct Title { const char *id, *product; const wchar_t *name, *sub; };
 static const Title kTitles[4] = {{"sc1jp", "GS-9175", L"第一部　王都的巨神", L"辛比歐斯篇"}, {"sc2jp", "GS-9188", L"第二部　被盯上的神子", L"梅迪恩篇"},
                                  {"sc3jp", "GS-9203", L"第三部　冰壁的邪神宮", L"朱里安篇"}, {"scpjp", "6106979", L"特典光碟　Premium Disc", L"特別戰鬥・鑑賞・影片・第三部重繪頭像"}};
-static HWND g_wnd, g_go[4], g_make[4], g_bar, g_stop, g_saves;
+static HWND g_wnd, g_go[4], g_make[4], g_bar, g_stop, g_saves, g_update;
 static HFONT g_big, g_font, g_small;
 static int g_dpi = 96;
 static std::atomic<int> g_done;                     // percent, -1 nothing going on
 static std::atomic<bool> g_cancel;
 static std::wstring g_text = L"";
 static HANDLE g_job;
-enum { GO = 100, MAKE = 200, STOP = 300, SAVES = 301, FILE_ = 400, DRIVE = 500, WM_DONE = WM_APP + 1 };
+enum { GO = 100, MAKE = 200, STOP = 300, SAVES = 301, UPDATE = 302, UPDATE_GO = 303, FILE_ = 400, DRIVE = 500, WM_DONE = WM_APP + 1, WM_LOOKED = WM_APP + 2 };
 static int px(int v) { return MulDiv(v, g_dpi, 96); }
 
 static std::wstring wide(const std::string& s) { std::wstring w(MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0), 0); MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), w.data(), (int)w.size()); return w; }
@@ -225,14 +227,26 @@ static void refresh() {
         EnableWindow(g_make[i], !busy);
         SetWindowTextW(g_make[i], ok ? L"重新轉換…" : L"從光碟轉換…");
     }
-    ShowWindow(g_bar, busy ? SW_SHOW : SW_HIDE); ShowWindow(g_stop, busy ? SW_SHOW : SW_HIDE); ShowWindow(g_saves, busy ? SW_HIDE : SW_SHOW);
+    ShowWindow(g_bar, busy ? SW_SHOW : SW_HIDE); ShowWindow(g_stop, busy ? SW_SHOW : SW_HIDE); ShowWindow(g_saves, busy ? SW_HIDE : SW_SHOW); ShowWindow(g_update, busy ? SW_HIDE : SW_SHOW);
+    SetWindowTextW(g_update, update_worth_saying() ? (L"有新版 v" + wide(g_release.version) + L"…").c_str() : L"檢查更新…");
     InvalidateRect(g_wnd, nullptr, TRUE);
 }
-static void begin(std::string cue, wchar_t drive) {
+static void work(std::function<Result()> f) {
     g_done = 0; g_cancel = false; g_text = L"準備中…";
     refresh();
     SetTimer(g_wnd, 1, 100, nullptr);
-    std::thread([=] { auto* r = new Result(make(cue, drive)); PostMessageW(g_wnd, WM_DONE, 0, (LPARAM)r); }).detach();
+    std::thread([=] { auto* r = new Result(f()); PostMessageW(g_wnd, WM_DONE, 0, (LPARAM)r); }).detach();
+}
+static void begin(std::string cue, wchar_t drive) { work([=] { return make(cue, drive); }); }
+static bool g_updated;                              // the new version has started: this one ends
+static Result update() {
+    UpdateWork w;
+    w.say = [](int percent, const wchar_t* text) { g_done = percent; if (text) g_text = text; };
+    w.cancelled = [] { return (bool)g_cancel; };
+    w.python = [](const std::string& args, std::wstring& error) { Result r = run_python(args, 80); error = r.text; return r.ok; };
+    std::wstring error;
+    g_updated = update_do(w, error);
+    return {g_updated, error};
 }
 static void pick(int i) {
     ComPtr<IFileOpenDialog> d;
@@ -289,6 +303,7 @@ static void paint(HDC d) {
     fill(all, RGB(245, 246, 250));
     fill({0, 0, all.right, px(72)}, RGB(24, 38, 92));
     text(24, 12, 600, L"SF3-PC-Origin　光明力量III", g_big, RGB(255, 255, 255));
+    text(kW - 80, 20, 70, L"v" + wide(SF3_VERSION), g_small, RGB(196, 206, 240));
     text(24, 46, 600, L"非官方的 PC 轉換程式。每一片只要用你自己的光碟或映像檔轉換一次，之後直接開始遊戲", g_small, RGB(196, 206, 240));
     for (int i = 0; i < 4; ++i) {
         const int y = kTop + i * kRow;
@@ -298,7 +313,7 @@ static void paint(HDC d) {
         text(34, y + 10, 330, kTitles[i].name, g_font, RGB(20, 24, 40));
         text(34, y + 38, 330, std::wstring(kTitles[i].sub) + (ok ? L"　已可使用" : L"　尚未轉換"), g_small, ok ? RGB(46, 125, 80) : RGB(110, 116, 136));
     }
-    text(20, kTop + 4 * kRow + (g_done >= 0 ? 0 : 6), g_done >= 0 ? kW - 40 : kW - 210, g_text, g_small, RGB(60, 66, 90));
+    text(20, kTop + 4 * kRow + (g_done >= 0 ? 0 : 6), g_done >= 0 ? kW - 40 : kW - 370, g_text, g_small, RGB(60, 66, 90));
 }
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     switch (m) {
@@ -324,12 +339,19 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
         Result* r = (Result*)b;
         KillTimer(w, 1);
         g_done = -1;
+        if (g_updated) { delete r; DestroyWindow(w); return 0; }
         g_text = r->ok || !r->text.empty() ? r->text : L"已取消";
         refresh();
         if (!r->ok && !r->text.empty()) MessageBoxW(w, r->text.c_str(), L"SF3-PC-Origin", MB_OK | MB_ICONINFORMATION);
         delete r;
         return 0;
     }
+    case WM_LOOKED:
+        if (g_done >= 0) return 0;
+        if (update_worth_saying() && g_text.empty()) g_text = L"有新版可以更新，按右邊的按鈕看更新內容";
+        update_window_fill();
+        refresh();
+        return 0;
     case WM_COMMAND: {
         int id = LOWORD(a);
         if (id >= GO && id < GO + 4) {
@@ -338,13 +360,17 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
             if (sf3_start("--game \"" + made(id - GO) + "\"")) DestroyWindow(w);
         } else if (id >= MAKE && id < MAKE + 4) source_menu(id - MAKE);
         else if (id == SAVES) saves_window_open(w);
+        else if (id == UPDATE) { if (g_update_state == UPDATE_NONE) update_look(w, WM_LOOKED); update_window_open(w, UPDATE_GO, WM_LOOKED); }
+        else if (id == UPDATE_GO) { if (g_done < 0 && g_update_state == UPDATE_NEW) work(update); }
         else if (id == STOP) { g_cancel = true; g_text = L"正在取消…"; }
         else if (id >= FILE_ && id < FILE_ + 4) pick(id - FILE_);
         else if (id > DRIVE && id < DRIVE + 128) begin("", (wchar_t)(id - DRIVE));
         return 0;
     }
     case WM_CLOSE:
-        if (g_done >= 0 && MessageBoxW(w, L"還在轉換，要取消並離開嗎？", L"SF3-PC-Origin", MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+        if (g_update_swapping) { MessageBeep(MB_ICONINFORMATION); return 0; }       // a moment more
+        if (g_done >= 0 && MessageBoxW(w, L"還在進行中，要取消並離開嗎？", L"SF3-PC-Origin", MB_YESNO | MB_ICONQUESTION) != IDYES) return 0;
+        if (g_update_swapping) return 0;            // it went on while the question stood there
         g_cancel = true;
         DestroyWindow(w);
         return 0;
@@ -357,6 +383,7 @@ int sf3_launcher() {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     config_load();
     g_done = -1;
+    g_text = update_begin();
     INITCOMMONCONTROLSEX ic{sizeof ic, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&ic);
     WNDCLASSW c{};
@@ -384,10 +411,13 @@ int sf3_launcher() {
     g_bar = CreateWindowW(PROGRESS_CLASSW, nullptr, WS_CHILD, px(20), px(kTop + 4 * kRow + 30), px(kW - 160), px(22), g_wnd, nullptr, c.hInstance, nullptr);
     g_stop = button(STOP, L"取消", kW - 126, kTop + 4 * kRow + 24, 108);
     g_saves = button(SAVES, L"匯入存檔…", kW - 176, kTop + 4 * kRow + 24, 160);
+    g_update = button(UPDATE, L"", kW - 334, kTop + 4 * kRow + 24, 150);
     refresh();
     ShowWindow(g_wnd, SW_SHOW);
+    update_started();
+    if (g_conf.update_check) update_look(g_wnd, WM_LOOKED);
     if (const char* s = std::getenv("SF3_LAUNCHER_CUE")) begin(s, 0);        // for tests
     MSG m;
-    while (GetMessageW(&m, nullptr, 0, 0) > 0) if (!(saves_window() && IsDialogMessageW(saves_window(), &m)) && !IsDialogMessageW(g_wnd, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
+    while (GetMessageW(&m, nullptr, 0, 0) > 0) if (!(saves_window() && IsDialogMessageW(saves_window(), &m)) && !(update_window() && IsDialogMessageW(update_window(), &m)) && !IsDialogMessageW(g_wnd, &m)) { TranslateMessage(&m); DispatchMessageW(&m); }
     return 0;
 }

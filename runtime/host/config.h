@@ -28,6 +28,8 @@ struct Config {
     std::string font = "Microsoft JhengHei";      // of the translation; empty: pixel characters like the original's
     int bold = 0;                   // that font a little heavier
     int filter = 1;                 // 0 sharp dots, 1 smooth
+    int update_check = 1;           // look for a newer version when the first window opens
+    std::string update_skip;        // the version the player does not want to hear about
     int deadzone = 30;              // percent of a stick's way
     int key[ACT_COUNT][kBinds];     // virtual-key codes, 0 none
     int pad[ACT_COUNT][kBinds];     // PadCode, -1 none
