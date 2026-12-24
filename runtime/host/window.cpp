@@ -1057,6 +1057,7 @@ void host_pace(uint64_t now) {
             if (!g_waiting) break;
         }
         due = 0;
+        host_audio_paused();
         if (g_quit) sat_stop("the window was closed");
     }
     auto clock = [&] { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart / freq.QuadPart; };

@@ -21,7 +21,8 @@ uint16_t host_pad(int slot);                         // buttons held on that pla
 bool host_pad_connected(int slot);                   // a controller drives it: the keyboard always drives the first
 
 bool host_audio_open();                              // with a window; false: no device
-void host_audio_push(const int16_t* lr, int frames); // interleaved stereo, 44 100 Hz
+void host_audio_push(const float* lr, int frames);   // interleaved stereo, 44 100 Hz; SF3-PC-Origin: not limited to 1
+void host_audio_paused();                            // SF3-PC-Origin: the game stood still on purpose
 void host_audio_report();                            // how the stream fared, to stderr
 
 // the host call the machine's thread is in, or "" between them, for the stall report (machine.cpp)

@@ -22,10 +22,13 @@
 // to a 16-bit stereo WAV file of the whole run (--wav, or --video's).
 #include "saturn.h"
 #include "sf3.h"
+#include "limiter.h"
 #include "state.h"
 #include "sound.h"
 #include "host.h"
 #include "video.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 extern "C" {
@@ -39,7 +42,9 @@ static bool g_on;                                // SNDON: the 68000 runs
 static bool g_audio;                             // a host device takes the samples
 static uint64_t g_samples;                       // made since power-on
 static int g_debt;                               // 68000 cycles owed to the current sample
-static std::vector<int16_t> g_out;               // made this poll, interleaved
+static std::vector<float> g_out;                 // made this poll, interleaved; SF3-PC-Origin: 1 is full scale, and it goes beyond
+static Limiter g_wav_limit(0.98f);
+static float g_loudest;
 static FILE* g_wav;
 static uint64_t g_wav_frames;
 static uint64_t g_peak_frames;                   // samples not silent: the stop report
@@ -135,10 +140,12 @@ void sound_tick() {
             g_debt += 256;
             if (g_debt > 0) g_debt -= m68k_execute(g_debt);
         }
-        int16_t cd[2], s[2];
+        int16_t cd[2];
+        float s[2];
         cd_audio_sample(cd);
         scsp_sample(cd[0], cd[1], s);
-        if (s[0] | s[1]) ++g_peak_frames;
+        g_loudest = std::max({g_loudest, std::fabs(s[0]), std::fabs(s[1])});
+        if (std::fabs(s[0]) >= 1.0f / 32768 || std::fabs(s[1]) >= 1.0f / 32768) ++g_peak_frames;
         g_out.push_back(s[0]);
         g_out.push_back(s[1]);
         ++g_samples;
@@ -147,7 +154,11 @@ void sound_tick() {
     if (g_audio) host_audio_push(g_out.data(), (int)g_out.size() / 2);
     if (g_wav) {
         std::vector<uint8_t> le(g_out.size() * 2);
-        for (size_t i = 0; i < g_out.size(); ++i) { le[2 * i] = (uint8_t)g_out[i]; le[2 * i + 1] = (uint8_t)(g_out[i] >> 8); }
+        for (size_t i = 0; i < g_out.size(); i += 2) {
+            float f[2] = {g_out[i], g_out[i + 1]};
+            g_wav_limit.run(f[0], f[1]);
+            for (int k = 0; k < 2; ++k) { int v = (int)std::lround(f[k] * 32767.0f); le[2 * (i + k)] = (uint8_t)v; le[2 * (i + k) + 1] = (uint8_t)(v >> 8); }
+        }
         std::fwrite(le.data(), 1, le.size(), g_wav);
         g_wav_frames += g_out.size() / 2;
     }
@@ -155,8 +166,8 @@ void sound_tick() {
 }
 
 void sound_close() {
-    std::fprintf(stderr, "  sound: %llu samples, %llu not silent; 68000 %s, pc %06X\n", (unsigned long long)g_samples,
-                 (unsigned long long)g_peak_frames, g_on ? "on" : "off", m68k_get_reg(nullptr, M68K_REG_PC));
+    std::fprintf(stderr, "  sound: %llu samples, %llu not silent, the loudest %.2f of full scale; 68000 %s, pc %06X\n", (unsigned long long)g_samples,
+                 (unsigned long long)g_peak_frames, g_loudest, g_on ? "on" : "off", m68k_get_reg(nullptr, M68K_REG_PC));
     host_audio_report();
     if (g_wav) {
         wav_header();
@@ -178,7 +189,8 @@ void sound_write(uint32_t a, uint32_t v, int size) {
 
 
 void sound_state(State& s) {
-    s(g_on), s(g_samples), s(g_debt), s(g_peak_frames);
+    uint64_t heard = 0;                         // SF3-PC-Origin: once g_peak_frames, which is no part of the machine
+    s(g_on), s(g_samples), s(g_debt), s(heard);
     s(g_own_last), s(g_own_ns), s(g_own_part);
     std::vector<uint8_t> cpu(m68k_state_size());
     m68k_state_get(cpu.data());

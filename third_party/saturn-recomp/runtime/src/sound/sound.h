@@ -9,7 +9,7 @@ extern uint8_t g_sound_ram[0x80000];                  // 512 KB, big-endian, sha
 void scsp_reset();
 uint32_t scsp_read(uint32_t off, int size);           // registers, off 0x000-0xFFF
 void scsp_write(uint32_t off, uint32_t v, int size);
-void scsp_sample(int16_t exts_l, int16_t exts_r, int16_t out[2]);   // one sample at 44 100 Hz
+void scsp_sample(int16_t exts_l, int16_t exts_r, float out[2]);     // one sample at 44 100 Hz; SF3-PC-Origin: 1 is full scale, and it goes beyond
 int  scsp_cpu_level();                                // the 68000's interrupt level (0: none)
 uint32_t scsp_active_slots();                         // a mask, for the log
 
