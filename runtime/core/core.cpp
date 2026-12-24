@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <memory>
 #include <vector>
@@ -72,17 +73,21 @@ uint32_t sh2_crc32(const uint8_t* p, size_t n, uint32_t crc) {
 }
 
 // ---- the programs in memory -----------------------------------------------------------------------
+// The programs come from the disc, a file each, and every sector the game takes from the drive passes sh2_arrived.  So it is
+// on record which program was brought where, and what it was brought over is looked for anew.
 // Pages of 256 bytes over both RAMs: the converted program last found there.  A program is trusted only
 // while a sample of its instructions is still in memory; the sample tells every program apart that loads
 // at the same place (the converter chooses it so).  Finding one compares all its code.
 static const uint32_t kPages = 0x2000;
 static inline uint32_t page_of(uint32_t a) { return (a >> 8 & 0xFFF) | (SH2_IS_WRAM_L(a) ? 0x1000u : 0u); }
-struct Loaded { const SH2Module* m; std::unique_ptr<uint16_t[]> at; std::vector<SH2Sig> more; bool known = false; };   // more: see learn(); at[(addr - base) / 2]: 1 + index in funcs
+struct Loaded { const SH2Module* m; std::unique_ptr<uint16_t[]> at; std::vector<SH2Sig> more; bool known = false; uint32_t fad = 0, got = 0; bool here = false; };   // got, here: see sh2_arrived(); more: see learn(); at[(addr - base) / 2]: 1 + index in funcs
 static std::vector<Loaded> g_mods;
 static std::vector<uint16_t> g_can[kPages];      // the programs that may be loaded over a page
 static Loaded* g_page[kPages];
 static uint32_t g_miss[kPages * 8], g_miss_n[kPages * 8];   // by 32 bytes: what was there when no program was found
 static uint32_t g_boot;
+static uint32_t g_arrivals;
+static std::map<uint32_t, uint16_t> g_at_fad;    // the programs' files: where each begins on the disc -> index in g_mods
 
 static void setup() {
     if (!g_mods.empty() || !g_sh2_nmodules) return;
@@ -164,19 +169,65 @@ static inline bool still(const Loaded& l) {
     for (const SH2Sig& s : l.more) if ((p[s.off] << 8 | p[s.off + 1]) != s.v) return false;
     return true;
 }
+void cdrom_files(const std::function<void(const std::string& name, uint32_t fad, uint32_t size)>& each);
+static void find_files() {
+    setup();
+    std::map<std::string, uint16_t> name;
+    for (size_t i = 0; i < g_mods.size(); ++i) name[g_mods[i].m->name + std::string(".BIN")] = (uint16_t)i;
+    cdrom_files([&](const std::string& n, uint32_t fad, uint32_t size) {
+        auto it = name.find(n);
+        if (it != name.end() && size >= g_mods[it->second].m->size) { g_mods[it->second].fad = fad; g_at_fad[fad] = it->second; }
+    });
+}
+static void unknown_again(uint32_t from, uint32_t to) {
+    for (uint32_t x = from & ~0xFFu; x < to; x += 0x100) {
+        const uint32_t pg = page_of(x);
+        g_page[pg] = nullptr;
+        for (int i = 0; i < 8; ++i) g_miss[pg * 8 + i] = 0;
+    }
+}
+// Part of a program's file has been taken from the drive: is it where that program belongs?  Then every program it lies over
+// is there no longer, whatever a sample of it says, and when the whole of the file has come, this one is.
+void sh2_arrived(uint32_t fad, const uint8_t* data, uint32_t bytes) {
+    static bool files;
+    if (!files) { files = true; find_files(); }
+    auto it = g_at_fad.upper_bound(fad);
+    if (it == g_at_fad.begin()) return;
+    Loaded& l = g_mods[(--it)->second];
+    const SH2Module* m = l.m;
+    const uint32_t off = (fad - l.fad) * 2048;
+    if (off >= m->size) return;
+    bytes = std::min(bytes, m->size - off);
+    if (std::memcmp(host(m->base) + off, data, bytes)) return;          // read for something else, or not there yet
+    const uint32_t from = m->base + off, to = from + bytes;
+    for (Loaded& o : g_mods) {
+        if (o.m->base >= to || from >= o.m->base + o.m->size) continue;
+        if (&o != &l) { o.here = false; o.got = 0; }
+        unknown_again(o.m->base, o.m->base + o.m->size);
+    }
+    ++g_arrivals;
+    if (!off) { l.got = 0; l.here = false; }
+    if (off == l.got) l.got += bytes;
+    if (l.got >= m->size) l.here = true;
+}
 static Loaded* find_loaded(uint32_t a) {
     uint32_t pg = page_of(a);
     if (g_can[pg].empty()) return nullptr;
     uint32_t mark = sh2_crc32(host(a & ~31u), 32) | 1, ln = pg * 8 + (a >> 5 & 7);
     if (g_miss[ln] == mark && ++g_miss_n[ln] & 0xFFF) return nullptr;   // looked already, nothing changed here
     const SH2Module* like = nullptr;                                    // its sample is there, but not all its code
-    for (uint16_t i : g_can[pg]) {
+    for (int by_record = 1; by_record >= 0; --by_record) for (uint16_t i : g_can[pg]) {       // the one on record first
         const SH2Module* m = g_mods[i].m;
-        if (a - m->base >= m->size) continue;
+        if (a - m->base >= m->size || g_mods[i].here != (by_record != 0)) continue;
         if (!matches(m)) { if (!like && sampled(m)) like = m; continue; }
         if (!g_mods[i].known) learn(g_mods[i]);
         for (uint32_t x = m->base & ~0xFFu; x < m->base + m->size; x += 0x100) g_page[page_of(x)] = &g_mods[i];
         g_miss[ln] = 0;
+        if (!g_mods[i].here) for (uint16_t k : g_can[pg])               // never seen; should it be, the log has it
+            if (g_mods[k].here && a - g_mods[k].m->base < g_mods[k].m->size) {
+                std::fprintf(stderr, "sf3: %s was loaded last, but %s is what is at %08X\n", g_mods[k].m->name, m->name, a);
+                g_mods[k].here = false;
+            }
         return &g_mods[i];
     }
     g_miss[ln] = mark;
@@ -191,6 +242,8 @@ static Loaded* find_loaded(uint32_t a) {
 void sh2_forget() {
     std::fill(std::begin(g_page), std::end(g_page), nullptr);
     std::fill(std::begin(g_miss), std::end(g_miss), 0u);
+    for (Loaded& l : g_mods) { l.here = false; l.got = 0; }
+    ++g_arrivals;
 }
 extern const uint32_t (*g_sf3_memory)[2];
 uint32_t sf3_at(uint32_t place) {
@@ -316,6 +369,7 @@ static std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_calls;
 void sh2_run(SH2Context& c) {
     setup();
     Loaded* last = nullptr;
+    uint32_t as_of = g_arrivals;
     for (bool first = true;; first = false) {
         uint32_t pc = c.pc;
         if (SH2_UNLIKELY(pc >= 0xFFFFFF00u)) return;            // a return mark of the runtime's
@@ -334,6 +388,7 @@ void sh2_run(SH2Context& c) {
         }
         if (!g_sh2_interp_only && !(pc & 0x20000001u)) {
             Loaded* l = g_page[page_of(pc)];
+            if (as_of != g_arrivals) { as_of = g_arrivals; last = nullptr; }
             if (l && l != last && (pc - l->m->base >= l->m->size || !still(*l))) l = nullptr;
             if (l && pc - l->m->base >= l->m->size) l = nullptr;
             if (!l) l = find_loaded(pc);

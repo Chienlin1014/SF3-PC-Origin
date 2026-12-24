@@ -37,3 +37,4 @@
 - `cdrom.cpp`、`saturn.h`：`cdrom_keep` 在背景把映像檔讀進記憶體，記憶體不足時只預讀或歸還。
 - `cdblock.cpp`：讀資料的速度可提高（`sf3_disc`），播放途中改變也不會跳段。
 - `machine.cpp`、`main.cpp`：主 CPU 的速度可提高（`sf3_cpu`、`--cpu 百分比`）；`video.cpp`：環境變數 `SF3_FIELDS=檔案` 逐格記下畫面更新與所花時間。
+- `cdblock.cpp`：每個磁區傳完時告知分派核心（`sh2_arrived`），由此知道哪個程式載入到哪裡；`cdrom.cpp`：`cdrom_files` 列出光碟根目錄的檔案位置。

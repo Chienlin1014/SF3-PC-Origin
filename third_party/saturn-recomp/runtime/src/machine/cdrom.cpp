@@ -386,6 +386,12 @@ bool cdrom_find(const char* path, uint32_t* fad, uint32_t* size) {
     return true;
 }
 
+// SF3-PC-Origin: every file of the disc's first directory, FAD and size
+void cdrom_files(const std::function<void(const std::string& name, uint32_t fad, uint32_t size)>& each) {
+    uint32_t lba, sz;
+    if (root(lba, sz)) for (const Rec& r : list(lba, sz)) if (!r.dir) each(r.name, 150 + r.lba, r.size);
+}
+
 static void put_both_endian(uint8_t* p, uint32_t v) {
     for (int i = 0; i < 4; ++i) { p[i] = (uint8_t)(v >> 8 * i); p[7 - i] = (uint8_t)(v >> 8 * i); }
 }

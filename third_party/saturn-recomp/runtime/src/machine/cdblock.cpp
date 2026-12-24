@@ -426,6 +426,11 @@ static void command() {
         g_hirq |= CMOK | ESEL;
         break;
     case 0x06:                                  // End Data Transfer
+        if (g_xfer == X_SECTORS && g_getlen == 2048)            // SF3-PC-Origin: which programs that brought into memory
+            for (size_t i = 0; i < g_xblocks.size() && i * 1024 < g_xcount; ++i) {
+                const Block& b = g_block[g_xblocks[i]];
+                sh2_arrived(b.fad, b.raw + data_offset(b), std::min<uint32_t>(2048, (uint32_t)(g_xcount - i * 1024) * 2));
+            }
         if (g_xfer == X_NONE && !g_xcount) answer(status_hi() | 0xFF, 0xFFFF, 0, 0);
         else answer((uint16_t)(status_hi() | (g_xcount >> 16 & 0xFF)), (uint16_t)g_xcount, 0, 0);
         if (g_xfer == X_SECTORS && g_xdelete) { remove_blocks(g_xpart, g_xblocks); g_hirq |= EHST; }
