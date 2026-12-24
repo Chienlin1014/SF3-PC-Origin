@@ -179,6 +179,7 @@ static int parse_args(SaturnConfig& cfg, bool& launcher, int argc, char** argv) 
         else if (!std::strcmp(a, "--gpu-late-memory")) g_sf3_late_memory = true;
         else if (!std::strcmp(a, "--no-water-fix")) g_sf3_no_water = true;
         else if (!std::strcmp(a, "--gpu-soft-sprites")) g_sf3_soft_sprites = true;
+        else if (!std::strcmp(a, "--cpu") && more) sf3_force_cpu(std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--speed") && more) sf3_force_speed(std::atoi(argv[++i]));
         else {
             std::fprintf(stderr, "usage: saturn --cue GAME.cue [--out DIR] [--headless] [--fullscreen] [--scale N] [--settings FILE]\n"

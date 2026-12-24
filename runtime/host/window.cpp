@@ -180,7 +180,7 @@ static HMENU g_bar;                             // the menu bar; a full screen g
 
 // ---- the menu ----------------------------------------------------------------------------------------
 enum Page { P_MAIN, P_KEYS, P_TUNE, P_UNIT };
-enum MainRow { M_BACK, M_QSAVE, M_QLOAD, M_SPEED_ON, M_SPEED, M_VOLUME, M_FULL, M_LANG, M_FONT, M_WINDOW, M_WIDE, M_DETAIL, M_FILTER, M_WATER, M_DEAD, M_TUNE, M_KEYS, M_QUIT, M_ROWS };
+enum MainRow { M_BACK, M_QSAVE, M_QLOAD, M_SPEED_ON, M_SPEED, M_SMOOTH, M_VOLUME, M_FULL, M_LANG, M_FONT, M_WINDOW, M_WIDE, M_DETAIL, M_FILTER, M_WATER, M_DEAD, M_TUNE, M_KEYS, M_QUIT, M_ROWS };
 static const int kKeyRows = ACT_COUNT + 2;      // the actions, the defaults, back
 static Page g_page;
 static int g_row, g_col;
@@ -305,6 +305,7 @@ static void main_change(int row, int d) {
     case M_WIDE: wide_toggle(); break;
     case M_LANG: lang_set(!g_conf.lang); break;
     case M_FONT: font_step(d); break;
+    case M_SMOOTH: g_conf.smooth ^= 1; break;
     case M_WATER: g_conf.water ^= 1; break;
     case M_DEAD: g_conf.deadzone = std::clamp(g_conf.deadzone + d * 5, 5, 90); break;
     }
@@ -322,13 +323,14 @@ static std::wstring main_value(int row) {
     case M_DETAIL: return detail_name(g_conf.detail);
     case M_LANG: return !lang_there() ? L"日文（找不到 lang 資料夾）" : g_conf.lang ? L"繁體中文" : L"日文（原版）";
     case M_FONT: return font_name(g_conf.font);
+    case M_SMOOTH: return g_conf.smooth ? L"開" : L"關（原版）";
     case M_WATER: return g_conf.water ? L"開" : L"關（原版畫法）";
     case M_FILTER: return g_conf.filter ? L"柔化" : L"清晰點陣";
     case M_DEAD: swprintf(s, 64, L"%d%%", g_conf.deadzone); break;
     }
     return s;
 }
-static const wchar_t* const kMainName[M_ROWS] = {L"繼續遊戲", L"即時存檔", L"即時讀檔", L"倍速（移動、對話、戰場）", L"倍速數值", L"音量", L"全螢幕", L"語言", L"中文字型", L"視窗大小", L"畫面比例", L"內部解析度",
+static const wchar_t* const kMainName[M_ROWS] = {L"繼續遊戲", L"即時存檔", L"即時讀檔", L"倍速（移動、對話、戰場）", L"倍速數值", L"減少停頓", L"音量", L"全螢幕", L"語言", L"中文字型", L"視窗大小", L"畫面比例", L"內部解析度",
                                                  L"畫面濾鏡", L"水面修正（船底沉入水中）", L"搖桿推多少才動", L"數值與難度…", L"按鍵設定…", L"結束遊戲"};
 
 // The party's window: the game waits as it does for the menu, which is there again or not when it closes.
@@ -484,7 +486,7 @@ static void draw_menu(float w, float h) {
 
 // ---- the menu bar ------------------------------------------------------------------------------------------
 // Everything a mouse can reach at the top of the window, with the keys that do the same beside it.
-enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE,
+enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE,
        ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000 };
 static std::wstring keys_of(int action) {
     std::wstring s;
@@ -532,6 +534,8 @@ static void bar_fill(HMENU m, int which) {
             add(ID_SPEED + v, v == 100 ? L"原速" : times(v), g_conf.speed_on ? g_conf.speed == v : v == 100, true);
         line();
         add(ID_NONE, L"只加快移動、對話與戰場，音樂維持原速");
+        line();
+        add(ID_SMOOTH_CPU, L"減少停頓（縮短轉場與換人時的等待）", g_conf.smooth == 1);
         break;
     case 2:
         add(ID_FULL, L"全螢幕" + keys_of(ACT_FULLSCREEN), g_conf.fullscreen);
@@ -664,6 +668,7 @@ static void bar_command(int id) {
     case ID_BOLD: g_conf.bold ^= 1; break;
     case ID_FONT_OTHER: font_pick(); break;
     case ID_FACES: g_sf3_faces = g_conf.faces ^= 1; osd(L"之後讀取的頭像會用" + std::wstring(g_conf.faces ? L"特典重繪版" : L"原版")); break;
+    case ID_SMOOTH_CPU: g_conf.smooth ^= 1; osd(g_conf.smooth ? L"減少停頓：開" : L"減少停頓：關"); break;
     case ID_WATER: g_conf.water ^= 1; osd(g_conf.water ? L"水面修正：開" : L"水面修正：關"); break;
     case ID_KEYS: menu_set(true); g_page = P_KEYS; g_row = g_col = 0; g_capture = false; break;
     case ID_TUNE: menu_set(true); g_page = P_TUNE; g_row = 0; g_capture = false; break;
@@ -1025,12 +1030,48 @@ bool host_pad_connected(int slot) { return slot == 0; }
 // runs on sf3_sound_ns, which leaves the speed out, so music and effects sound as they do.
 static int g_forced;
 void sf3_force_speed(int percent) { g_forced = std::clamp(percent, 100, 150); }
+static int scene() {                            // 1 the game's own, 0 a movie, -1 not to be told: the title, or one is being loaded
+    if (const char* m = sh2_loaded_name(sf3_at(0x0605E000)); m && m[0] == 'X' && m[1] == '1') return !std::strstr(m, "MOV");
+    for (uint32_t at : {0x06054800u, 0x06056000u})          // a battle's program, where its scene has none of its own (scenario 1)
+        if (const char* m = sh2_loaded_name(at); m && !std::strcmp(m, "X007")) return 1;
+    return -1;
+}
 int sf3_speed() {
     static int s = 100;
     int want = g_forced ? g_forced : g_cfg.headless || !g_conf.speed_on ? 100 : g_conf.speed;
     if (want == 100) return s = 100;
-    const char* m = sh2_loaded_name(sf3_at(0x0605E000));
-    return s = m && m[0] == 'X' && m[1] == '1' && !std::strstr(m, "MOV") ? want : 100;
+    return s = scene() == 1 ? want : 100;
+}
+
+// Fewer pauses: where the game has much to work out the Saturn left the picture standing. The game counts its time in
+// fields, so a quicker CPU only takes the waiting away. A computer that cannot keep up gets less of it (cpu_can).
+static const int kSmooth = 300;
+static int g_cpu_forced, g_cpu_can = kSmooth;
+void sf3_force_cpu(int percent) { g_cpu_forced = std::clamp(percent, 100, 400); }
+static int g_disc_now = 1;
+int sf3_disc() { return g_disc_now; }
+int sf3_cpu() {                                     // asked all the time, made up its mind once a field
+    static uint64_t field = ~0ull;
+    static int now = 100;
+    if (uint64_t v = sat_vblanks(); v != field) {
+        field = v;
+        int want = g_cpu_forced ? g_cpu_forced : g_cfg.headless || !g_conf.smooth ? 100 : g_cpu_can;
+        static bool own;                        // while the next scene is loaded, as before it: that is where the game is slowest
+        const bool on = g_cpu_forced ? g_cpu_forced > 100 : !g_cfg.headless && g_conf.smooth;
+        const int s = on ? scene() : 0;
+        if (s >= 0) own = s == 1;
+        now = own ? want : 100;
+        g_disc_now = s ? 4 : 1;                 // more than that hardly shortens a scene's loading; a movie comes as it did
+    }
+    return now > 100 && sf3_copies_wait() ? 100 : now;
+}
+static void cpu_can(double worked, double had) {        // seconds
+    static double w, h;
+    w += worked; h += had;
+    if (h < 0.5) return;
+    if (w > h * 0.7) g_cpu_can = std::max(100, g_cpu_can - 50);
+    else if (w < h * 0.35) g_cpu_can = std::min(kSmooth, g_cpu_can + 50);
+    w = h = 0;
 }
 
 static std::mutex g_hold;                       // the menu may use the game's memory while it waits below
@@ -1062,7 +1103,10 @@ void host_pace(uint64_t now) {
     }
     auto clock = [&] { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart / freq.QuadPart; };
     double t = clock();
-    due += (double)(now - last) / 1e9 * 100 / sf3_speed();
+    static double began;                                // when the game went on after the last wait
+    const double step = (double)(now - last) / 1e9 * 100 / sf3_speed();
+    if (began && t - began < 0.1) cpu_can(t - began, step);
+    due += step;
     last = now;
     if (t - due > 0.1 || due - t > 0.1) due = t;            // the first time, after the menu, or a computer too slow
     while ((t = clock()) < due) {
@@ -1074,4 +1118,5 @@ void host_pace(uint64_t now) {
             WaitForSingleObject(timer, 100);
         } else YieldProcessor();
     }
+    began = t;
 }

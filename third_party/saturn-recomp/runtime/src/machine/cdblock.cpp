@@ -18,6 +18,7 @@
 // SBL's CDC library; where the documents leave a value open, the choice is
 // noted here.
 #include "saturn.h"
+#include "sf3.h"
 #include "state.h"
 #include <cstring>
 #include <deque>
@@ -224,7 +225,7 @@ uint64_t cd_seek_ns(uint32_t from, uint32_t to, int rate, uint64_t* busy_ns) {
     return (uint64_t)((start + seek) * 1000000000ll / clock);
 }
 
-int cd_data_rate() { return g_cfg.accurate_drive ? 150 : 300; }
+int cd_data_rate() { return g_cfg.accurate_drive ? 150 : 300 * sf3_disc(); }
 
 void cd_tick() {
     uint64_t now = sat_now();
@@ -246,6 +247,8 @@ void cd_tick() {
     }
     if (g_status == ST_PLAY) {
         uint64_t rate = g_audio_play ? 75 : (uint64_t)cd_data_rate();
+        static uint64_t was = 300;              // SF3-PC-Origin: the pace can change while it reads
+        if (!g_audio_play && rate != was) { g_play_t0 = now - g_play_done * 1000000000ull / rate; was = rate; }
         uint64_t due = (now - g_play_t0) * rate / 1000000000ull;
         while (g_play_done < due && g_status == ST_PLAY) {
             if (g_fad >= g_play_end) { play_ended(); break; }

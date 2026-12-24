@@ -218,6 +218,7 @@ static void apply(Parts& parts) {
         p.fn(s);
         if (s.pos != s.data.size()) state_fail((std::string("the part ") + p.name + " is longer than this build reads").c_str());
     }
+    sh2_forget();       // SF3-PC-Origin
     sf3_video_loaded();
 }
 

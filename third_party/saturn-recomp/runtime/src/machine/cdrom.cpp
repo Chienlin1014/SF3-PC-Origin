@@ -9,9 +9,15 @@
 // Files and audio tracks can be borrowed from another disc (cdrom_borrow): a borrowed file's directory
 // record is rewritten to point past this disc's lead-out, where its sectors are the other disc's, and a
 // borrowed track's sectors are the other disc's track, sector for sector, silent past its end.
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
 #include "saturn.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
+#include <thread>
+#include <windows.h>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -134,17 +140,135 @@ bool cdrom_is_audio(uint32_t fad) {
     return audio && fad < g_disc.leadout;
 }
 
+// SF3-PC-Origin: the disc in memory. A thread of its own reads the image from the start, or from where the game last
+// had to go to the file itself; the game never waits for it. Where memory is short nothing is kept: the thread only
+// reads on a little behind each place the game reads, so that Windows has it at hand.
+static const uint32_t kChunk = 1 << 20;
+struct Kept {
+    FILE* key; std::string path; uint64_t size; uint32_t chunks;
+    uint8_t* data;                                  // null: memory is short
+    std::atomic<uint8_t>* done; std::atomic<int64_t> want{-1};
+};
+static std::vector<Kept*> g_kept;                   // stays until the program ends: the thread uses it
+static std::atomic<uint64_t> g_kept_bytes;
+
+static const uint64_t kSpare = 2048, kShort = 1024;  // MB: left over after the whole disc, and what gives it all back
+
+// MB that programs can still have. SF3_FREE_MB=BEFORE,LATER,MB is for the tests: the second number once so much is kept.
+static uint64_t free_mb() {
+    static const char* const said = std::getenv("SF3_FREE_MB");
+    unsigned long long a = 0, b = 0, at = 0;
+    if (said && std::sscanf(said, "%llu,%llu,%llu", &a, &b, &at) == 3) return g_kept_bytes >> 20 >= at ? b : a;
+    MEMORYSTATUSEX m{sizeof m};
+    GlobalMemoryStatusEx(&m);
+    return std::min(m.ullAvailPhys, m.ullAvailPageFile) >> 20;
+}
+
+static void give_back() {
+    for (Kept* k : g_kept)
+        for (uint32_t i = 0; k->data && i < k->chunks; ++i) k->done[i] = 0;
+    Sleep(1000);                                    // the game may just be copying a sector
+    for (Kept* k : g_kept)
+        if (k->data) VirtualFree(k->data, 0, MEM_RELEASE);
+    g_kept_bytes = 0;
+    sat_note("the disc: memory became short, all of it given back");
+}
+
+static bool load(Kept* k) {                         // false: memory is short
+    FILE* f = std::fopen(k->path.c_str(), "rb");
+    if (!f) return true;
+    std::setvbuf(f, nullptr, _IONBF, 0);
+    bool room = true;
+    for (uint32_t left = k->chunks, at = 0; left; --left) {
+        if (!(room = free_mb() >= kShort)) break;
+        if (int64_t w = k->want.exchange(-1); w >= 0) at = (uint32_t)w;
+        while (k->done[at]) at = (at + 1) % k->chunks;
+        uint64_t from = (uint64_t)at * kChunk;
+        size_t n = (size_t)std::min<uint64_t>(kChunk, k->size - from);
+        _fseeki64(f, (long long)from, SEEK_SET);
+        if (std::fread(k->data + from, 1, n, f) != n) break;       // a bad place: the game reads the file itself
+        k->done[at].store(1, std::memory_order_release);
+        g_kept_bytes += n;
+    }
+    std::fclose(f);
+    return room;
+}
+
+static void keep_reading() {
+    if (g_kept[0]->data) {
+        bool room = true;
+        for (Kept* k : g_kept) if (room) room = load(k);
+        while (room) { Sleep(2000); room = free_mb() >= kShort; }
+        give_back();
+    }
+    Kept* k = g_kept[0];                            // the data track
+    FILE* f = std::fopen(k->path.c_str(), "rb");
+    if (!f) return;
+    std::setvbuf(f, nullptr, _IONBF, 0);
+    std::vector<uint8_t> scrap(kChunk);
+    for (int64_t from = 0, end = 0;;) {
+        int64_t w = k->want;
+        if (w >= 0 && (w < from || w > end)) from = end = w;
+        if (w < 0 || end >= w + 8 || end >= k->chunks) { Sleep(5); continue; }
+        _fseeki64(f, end * (long long)kChunk, SEEK_SET);
+        (void)!std::fread(scrap.data(), 1, kChunk, f);
+        ++end;
+    }
+}
+
+void cdrom_keep() {
+    if (!g_kept.empty()) return;
+    uint64_t all = 0;
+    for (const CueFile& f : g_disc.files) {
+        if (!g_kept.empty() && g_kept.back()->key == f.f) continue;
+        _fseeki64(f.f, 0, SEEK_END);
+        uint64_t size = (uint64_t)_ftelli64(f.f);
+        if (!size) continue;
+        Kept* k = new Kept{f.f, f.path, size, (uint32_t)((size + kChunk - 1) / kChunk), nullptr, nullptr};
+        all += size;
+        g_kept.push_back(k);
+    }
+    if (g_kept.empty()) return;
+    if (free_mb() >= (all >> 20) + kSpare)
+        for (Kept* k : g_kept) {
+            k->done = new std::atomic<uint8_t>[k->chunks]();
+            k->data = (uint8_t*)VirtualAlloc(nullptr, (size_t)k->size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            if (k->data) continue;
+            for (Kept* o : g_kept) { if (o->data) VirtualFree(o->data, 0, MEM_RELEASE); o->data = nullptr; }
+            break;
+        }
+    sat_note("the disc: %llu MB, %s", (unsigned long long)(all >> 20), g_kept[0]->data ? "kept in memory" : "read ahead (memory is short)");
+    std::thread(keep_reading).detach();
+}
+uint64_t cdrom_kept() { return g_kept_bytes; }
+
+static bool read_file(FILE* f, uint64_t at, uint8_t* to, uint32_t n) {
+    for (Kept* k : g_kept)
+        if (k->key == f) {
+            uint32_t a = (uint32_t)(at / kChunk), b = (uint32_t)((at + n - 1) / kChunk);
+            if (b >= k->chunks || at + n > k->size) break;
+            if (k->data && k->done[a].load(std::memory_order_acquire) && k->done[b].load(std::memory_order_acquire)) {
+                std::memcpy(to, k->data + at, n);
+                return true;
+            }
+            k->want = k->data && k->done[a] ? b : a;
+            break;
+        }
+    _fseeki64(f, (long long)at, SEEK_SET);
+    return std::fread(to, 1, n, f) == n;
+}
+
 static bool read_image(const Image& im, uint32_t fad, uint8_t* raw) {
     const CueFile* f = file_of(im, fad);
     if (!f) return false;
-    _fseeki64(f->f, (long long)(fad - f->fad + f->first) * f->secsize, SEEK_SET);
-    if (f->secsize == 2352) return std::fread(raw, 1, 2352, f->f) == 2352;
+    const uint64_t at = (uint64_t)(fad - f->fad + f->first) * f->secsize;
+    if (f->secsize == 2352) return read_file(f->f, at, raw, 2352);
     // MODE1/2048: sync, header (BCD MSF, mode 1), data; EDC/ECC left zero
     std::memset(raw, 0, 2352);
     std::memset(raw + 1, 0xFF, 10);
     auto bcd = [](uint32_t v) { return (uint8_t)((v / 10) << 4 | (v % 10)); };
     raw[12] = bcd(fad / 75 / 60); raw[13] = bcd(fad / 75 % 60); raw[14] = bcd(fad % 75); raw[15] = 1;
-    return std::fread(raw + 16, 1, 2048, f->f) == 2048;
+    return read_file(f->f, at, raw + 16, 2048);
 }
 
 bool cdrom_read_disc(uint32_t fad, uint8_t* raw);

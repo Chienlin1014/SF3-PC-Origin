@@ -577,7 +577,7 @@ void sh2_poll(SH2Context& c) {
     g_poll_ring[g_poll_pos++ % 4096] = __builtin_return_address(0);
     uint64_t& ps = g_poll_ps;
     // a wide picture gives the game more to work out; it must not run slower for that
-    ps += (uint64_t)spent * kPsPerCycle * (g_sf3_wide ? 7 : 8) / 8;
+    ps += (uint64_t)spent * kPsPerCycle * (g_sf3_wide ? 7 : 8) / 8 * 100 / sf3_cpu();
     g_vtime += ps / 1000;
     ps %= 1000;
     master_poll_devices();
@@ -655,6 +655,7 @@ int saturn_main(const SaturnConfig& cfg) {
     parse_cheats(cfg.cheats);
     parse_keep(cfg.progress_keep);
     if (!cdrom_open(cfg.cue)) { std::fprintf(stderr, "cannot open the disc %s\n", cfg.cue.c_str()); return 2; }
+    if (!cfg.headless || std::getenv("SF3_KEEP_DISC")) cdrom_keep();
     if (!cfg.other_disc.empty()) {
         std::string error;
         if (!cdrom_borrow(cfg.other_disc, cfg.from_other, cfg.tracks_from_other, error)) {

@@ -124,11 +124,11 @@ def signature(p, others):
     addrs = sorted(p.sure) or sorted(p.code)
     pick = {addrs[i * (len(addrs) - 1) // 11] - p.base for i in range(12)}
     for q in others:
+        # Past q's end nothing tells them apart: what was there before q was loaded stays, and that may be p.
         def same(o):
-            a = q.base + (p.base + o - q.base)
-            return q.inside(a) and q.word(a) == p.word(p.base + o)
+            return not q.inside(p.base + o) or q.word(p.base + o) == p.word(p.base + o)
         if all(same(o) for o in pick):
-            for a in addrs:
+            for a in addrs + sorted(p.code):
                 if not same(a - p.base):
                     pick.add(a - p.base)
                     break

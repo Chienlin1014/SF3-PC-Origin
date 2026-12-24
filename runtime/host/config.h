@@ -23,6 +23,7 @@ struct Config {
     int detail = 0;                 // the picture's dots drawn finer, times; 0 as fine as the window
     int wide = 1;                   // 16:9, the scene going on at both sides; 0 the original 4:3
     int water = 1;                  // the water correction
+    int smooth = 1;                 // fewer pauses: the CPU quicker than the Saturn's in the game's own scenes
     int faces = 1;                  // scenario 3's redrawn portraits, when they have been made from the Premium Disc
     int lang = 1;                   // the text: 0 the disc's, 1 the translation
     std::string font = "Microsoft JhengHei";      // of the translation; empty: pixel characters like the original's

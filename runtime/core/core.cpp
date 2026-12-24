@@ -77,7 +77,7 @@ uint32_t sh2_crc32(const uint8_t* p, size_t n, uint32_t crc) {
 // at the same place (the converter chooses it so).  Finding one compares all its code.
 static const uint32_t kPages = 0x2000;
 static inline uint32_t page_of(uint32_t a) { return (a >> 8 & 0xFFF) | (SH2_IS_WRAM_L(a) ? 0x1000u : 0u); }
-struct Loaded { const SH2Module* m; std::unique_ptr<uint16_t[]> at; };   // at[(addr - base) / 2]: 1 + index in funcs
+struct Loaded { const SH2Module* m; std::unique_ptr<uint16_t[]> at; std::vector<SH2Sig> more; bool known = false; };   // more: see learn(); at[(addr - base) / 2]: 1 + index in funcs
 static std::vector<Loaded> g_mods;
 static std::vector<uint16_t> g_can[kPages];      // the programs that may be loaded over a page
 static Loaded* g_page[kPages];
@@ -108,27 +108,89 @@ static bool matches(const SH2Module* m) {
     if (!p || !host(m->base + m->size - 1) || !sampled(m)) return false;
     uint32_t crc = 0;
     for (uint32_t i = 0; i < m->nranges; ++i) crc = sh2_crc32(p + m->ranges[i].off, m->ranges[i].len, crc);
-    static std::vector<const SH2Module*> told;
-    if (crc != m->crc && std::find(told.begin(), told.end(), m) == told.end()) {
-        told.push_back(m);
-        std::fprintf(stderr, "sf3: %s at %08X is not as on the disc, so it is interpreted\n", m->name, m->base);
-    }
     return crc == m->crc;
+}
+// A shorter program loaded over the beginning of a longer one leaves the rest of it standing, and with it perhaps every
+// place the longer one's sample looks at. While a program is surely there, find out what else tells it from those that may
+// come over it: their samples that lie in its code and differ. Where they have none, a few places of what they cover.
+static void learn(Loaded& l) {
+    const SH2Module* m = l.m;
+    const uint8_t* p = host(m->base);
+    auto word = [&](uint32_t o) { return (uint16_t)(p[o] << 8 | p[o + 1]); };
+    auto code = [&](uint32_t o) {
+        for (uint32_t i = 0; i < m->nranges; ++i) if (o >= m->ranges[i].off && o + 2 <= m->ranges[i].off + m->ranges[i].len) return true;
+        return false;
+    };
+    uint32_t top = 0;
+    for (uint32_t i = 0; i < m->nsigs; ++i) top = std::max(top, (uint32_t)m->sigs[i].off);
+    std::vector<std::vector<uint32_t>> need;
+    std::vector<uint32_t> take;
+    for (const Loaded& other : g_mods) {
+        const SH2Module* q = other.m;
+        if (q == m || q->base >= m->base + m->size || m->base >= q->base + q->size) continue;
+        if (q->base == m->base && top + 2 <= q->size) continue;             // the sample itself lies in what it covers
+        std::vector<uint32_t> c;
+        for (uint32_t i = 0; i < q->nsigs; ++i) {
+            uint32_t o = q->base + q->sigs[i].off - m->base;
+            if (o < m->size && code(o) && word(o) != q->sigs[i].v) c.push_back(o);
+        }
+        if (!c.empty()) { need.push_back(std::move(c)); continue; }
+        uint32_t from = q->base > m->base ? q->base - m->base : 0, to = std::min(q->base + q->size - m->base, m->size), n = 0;
+        auto each = [&](auto&& f) {
+            for (uint32_t i = 0; i < m->nranges; ++i)
+                for (uint32_t o = m->ranges[i].off; o < m->ranges[i].off + m->ranges[i].len; o += 2) if (o >= from && o + 2 <= to) f(o);
+        };
+        each([&](uint32_t) { ++n; });
+        uint32_t k = 0, j = 0;
+        each([&](uint32_t o) { if (j < 8 && k++ == j * (n - 1) / 7) { take.push_back(o); ++j; } });
+    }
+    auto met = [&](const std::vector<uint32_t>& c, uint32_t o) { return std::find(c.begin(), c.end(), o) != c.end(); };
+    for (uint32_t o : take) need.erase(std::remove_if(need.begin(), need.end(), [&](auto& c) { return met(c, o); }), need.end());
+    while (!need.empty()) {                         // the place that tells the most of them apart, until none is left
+        std::map<uint32_t, int> n;
+        for (auto& c : need) for (uint32_t o : c) ++n[o];
+        uint32_t best = std::max_element(n.begin(), n.end(), [](auto& a, auto& b) { return a.second < b.second; })->first;
+        take.push_back(best);
+        need.erase(std::remove_if(need.begin(), need.end(), [&](auto& c) { return met(c, best); }), need.end());
+    }
+    std::sort(take.begin(), take.end());
+    take.erase(std::unique(take.begin(), take.end()), take.end());
+    for (uint32_t o : take) l.more.push_back({o, word(o)});
+    l.known = true;
+}
+static inline bool still(const Loaded& l) {
+    if (!sampled(l.m)) return false;
+    const uint8_t* p = host(l.m->base);
+    for (const SH2Sig& s : l.more) if ((p[s.off] << 8 | p[s.off + 1]) != s.v) return false;
+    return true;
 }
 static Loaded* find_loaded(uint32_t a) {
     uint32_t pg = page_of(a);
     if (g_can[pg].empty()) return nullptr;
     uint32_t mark = sh2_crc32(host(a & ~31u), 32) | 1, ln = pg * 8 + (a >> 5 & 7);
     if (g_miss[ln] == mark && ++g_miss_n[ln] & 0xFFF) return nullptr;   // looked already, nothing changed here
+    const SH2Module* like = nullptr;                                    // its sample is there, but not all its code
     for (uint16_t i : g_can[pg]) {
         const SH2Module* m = g_mods[i].m;
-        if (a - m->base >= m->size || !matches(m)) continue;
+        if (a - m->base >= m->size) continue;
+        if (!matches(m)) { if (!like && sampled(m)) like = m; continue; }
+        if (!g_mods[i].known) learn(g_mods[i]);
         for (uint32_t x = m->base & ~0xFFu; x < m->base + m->size; x += 0x100) g_page[page_of(x)] = &g_mods[i];
         g_miss[ln] = 0;
         return &g_mods[i];
     }
     g_miss[ln] = mark;
+    static std::vector<const SH2Module*> told;
+    if (like && std::find(told.begin(), told.end(), like) == told.end()) {
+        told.push_back(like);
+        std::fprintf(stderr, "sf3: %s at %08X is not as on the disc, so it is interpreted\n", like->name, like->base);
+    }
     return nullptr;
+}
+// The memory was replaced as a whole (a quick save was loaded): nothing found before holds
+void sh2_forget() {
+    std::fill(std::begin(g_page), std::end(g_page), nullptr);
+    std::fill(std::begin(g_miss), std::end(g_miss), 0u);
 }
 extern const uint32_t (*g_sf3_memory)[2];
 uint32_t sf3_at(uint32_t place) {
@@ -145,6 +207,26 @@ const SH2Module* sh2_identify(uint32_t base) {
 }
 void sh2_set_boot(uint32_t entry) { g_boot = entry; }
 
+// The game lists copies to the display chip to be made at the next vertical blank, and meanwhile unpacks the next picture into
+// the memory such a copy is to come from, trusting that this takes longer. It does not when the CPU is hurried, and then the
+// colours of one picture were lost under the next. So while copies wait the game runs at its own pace (sf3_cpu).
+// The routine that lists them is the same on every disc; it says where their number is kept.
+bool sf3_copies_wait() {
+    static uint32_t count;
+    if (!count) {
+        static const uint16_t code[] = {0x0002, 0xC9F0, 0x6703, 0x4709, 0x4709, 0x0002, 0xCBF0, 0x400E, 0xD30F, 0x6232, 0xE113, 0x3217, 0x8D0C, 0x6023, 0x4008};
+        for (uint32_t a = 0x06004000; a < 0x06024000 && !count; a += 2) {
+            uint32_t i = 0;
+            while (i < std::size(code) && ld16(a + i * 2) == code[i]) ++i;
+            if (i < std::size(code)) continue;
+            const uint32_t at = ld32(((a + 0x10 + 4) & ~3u) + (code[8] & 0xFFu) * 4);
+            if (SH2_IS_WRAM_H(at) && !(at & 3)) count = at;
+        }
+        if (!count) return true;                                        // not known: the safe side
+    }
+    return ld32(count) != 0;
+}
+
 // ---- the interpreter ---------------------------------------------------------------------------------
 // Its instructions are generated from the converter's own table (isa.py), so both agree on every one, and it
 // spends the budget and polls at the same places: a run is the same run either way.
@@ -152,11 +234,20 @@ void sh2_set_boot(uint32_t entry) { g_boot = entry; }
 static std::map<uint32_t, uint64_t> g_interp_at;     // where converted code was missing: address -> times
 static uint64_t g_interp_n;
 
+// The places the main CPU was sent to last, for the report when it went astray
+static uint32_t g_trail[64][2], g_trail_n;
+
 static inline void plain(SH2Context& c, uint32_t w, uint32_t pc) {
     switch (kOpOf[w]) {
 #include "interp_ops.inc"
     default:
         std::fprintf(stderr, "sf3: instruction %04X at %08X cannot run here (pr %08X, cpu %d)\n", w, pc, c.pr, c.cpu);
+        for (int i = 0; i < 16; ++i) std::fprintf(stderr, "sf3: r%d %08X%s", i, c.r[i], i % 8 == 7 ? "\n" : "  ");
+        for (uint32_t i = g_trail_n < 64 ? 0 : g_trail_n - 64; i < g_trail_n; ++i) {
+            const uint32_t at = g_trail[i & 63][0];
+            Loaded* l = g_page[page_of(at)];
+            std::fprintf(stderr, "sf3: went to %08X (%s) from before %08X\n", at, l && at - l->m->base < l->m->size ? l->m->name : "-", g_trail[i & 63][1]);
+        }
         std::fflush(stderr);
         std::abort();
     }
@@ -235,7 +326,7 @@ void sh2_run(SH2Context& c) {
             continue;
         }
         if (SH2_UNLIKELY(pc == g_boot) && !first && c.cpu == 0) sh2_program_start(c, pc);
-        if (c.cpu == 0) { if (SH2_UNLIKELY(g_sh2_state_due)) sf3_state_point(c); if (SH2_UNLIKELY(g_calls_to != nullptr)) ++g_calls[{pc, c.pr}]; }
+        if (c.cpu == 0) { g_trail[g_trail_n & 63][0] = pc; g_trail[g_trail_n++ & 63][1] = c.pr; if (SH2_UNLIKELY(g_sh2_state_due)) sf3_state_point(c); if (SH2_UNLIKELY(g_calls_to != nullptr)) ++g_calls[{pc, c.pr}]; }
         else {
             g_slave_at = pc;
             g_slave_plain = g_sh2_interp_only || std::find(g_wait.begin(), g_wait.end(), pc) != g_wait.end();
@@ -243,7 +334,7 @@ void sh2_run(SH2Context& c) {
         }
         if (!g_sh2_interp_only && !(pc & 0x20000001u)) {
             Loaded* l = g_page[page_of(pc)];
-            if (l && l != last && (pc - l->m->base >= l->m->size || !sampled(l->m))) l = nullptr;
+            if (l && l != last && (pc - l->m->base >= l->m->size || !still(*l))) l = nullptr;
             if (l && pc - l->m->base >= l->m->size) l = nullptr;
             if (!l) l = find_loaded(pc);
             if (l) {
@@ -265,7 +356,7 @@ bool sh2_lookup(uint32_t a) {
 const char* sh2_loaded_name(uint32_t a) {
     setup();
     Loaded* l = g_page[page_of(a)];
-    return l && a - l->m->base < l->m->size && sampled(l->m) ? l->m->name : nullptr;
+    return l && a - l->m->base < l->m->size && still(*l) ? l->m->name : nullptr;
 }
 void sh2_report(const char* path) {
     if (g_calls_to) if (FILE* f = std::fopen(g_calls_to, "w")) { for (auto& [k, n] : g_calls) std::fprintf(f, "%08X %08X %u\n", k.first, k.second, n); std::fclose(f); }
