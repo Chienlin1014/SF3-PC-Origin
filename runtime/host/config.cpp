@@ -49,7 +49,7 @@ std::string exe_dir() {
 }
 
 struct Num { const char* name; int Config::*v; int lo, hi; };
-static const Num kNums[] = {{"speed", &Config::speed, 100, 150}, {"volume", &Config::volume, 0, 100}, {"window", &Config::window, 1, 8},
+static const Num kNums[] = {{"speed", &Config::speed, 100, 300}, {"enemy_speed", &Config::enemy_speed, 100, 300}, {"volume", &Config::volume, 0, 100}, {"window", &Config::window, 1, 8},
                             {"detail", &Config::detail, 0, 8}, {"wide", &Config::wide, 0, 1}, {"water", &Config::water, 0, 1}, {"smooth", &Config::smooth, 0, 1}, {"lang", &Config::lang, 0, 1}, {"ui", &Config::ui, 0, 1}, {"faces", &Config::faces, 0, 1}, {"bold", &Config::bold, 0, 1}, {"filter", &Config::filter, 0, 1}, {"update_check", &Config::update_check, 0, 1}, {"deadzone", &Config::deadzone, 5, 90}};
 
 void config_load() {

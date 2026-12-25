@@ -17,7 +17,7 @@
 
 Tune g_tune;
 static const struct { const char* name; int Tune::*v; int lo, hi; } all[] = {{"exp", &Tune::exp, 100, 300}, {"gold", &Tune::gold, 100, 300},
-    {"friends", &Tune::friends, 1, 3}, {"keep", &Tune::keep, 0, 1}, {"growth", &Tune::growth, 0, 1}, {"fix", &Tune::fix, 0, 1}, {"blood", &Tune::blood, 0, 1}};
+    {"friends", &Tune::friends, 1, 3}, {"skill", &Tune::skill, 1, 3}, {"keep", &Tune::keep, 0, 1}, {"growth", &Tune::growth, 0, 1}, {"fix", &Tune::fix, 0, 1}, {"blood", &Tune::blood, 0, 1}};
 std::string tune_text() {
     std::string s;
     for (auto& a : all) s += (s.empty() ? "" : ",") + std::string(a.name) + "=" + std::to_string(g_tune.*a.v);
@@ -46,6 +46,25 @@ static const char kBernardSpeed[] = "\x03\x0F\x13\x17\x1A\x1C\x20\x25";     // s
 static const char kBernardDefense[] = "\x03\x0F\x17\x21\x29\x2F\x33\x3C";   // ... in the curve after this one, which tells it from the others
 static bool bernard(uint32_t at) { return curve(at, kBernardSpeed) && curve(at - 8, kBernardDefense); }
 
+// Weapon skill. X013 has just given an action's points, 1 to 5, to the one who acts, or to the one who struck back; the rest of what the
+// player chose is added here, before X014 looks whether the next level is reached. A level a time is raised, and 80 points lie between
+// two of them, so none is ever passed over. Before a promotion the game stops at 150, after it once 1000 is reached.
+static void train(uint32_t acts, int times) {   // where X013 keeps who acts; the points (+12), whom it is done to (+20) and whether that one struck back (+29) follow
+    auto ours = [](uint32_t who) { return who < 60 && (g_sf3_scenario > 2 || !ld8(sf3_at(0x06033BE0u) + who * 0xB0 + 0x97)); };      // 1 and 2: only whom the player moves
+    uint32_t who = ld32(acts);
+    if (!ours(who)) {
+        if (g_sf3_scenario == 1 || !ld8(acts + 29) || !ours(who = ld32(acts + 20))) return;      // scenario 1 gives nothing for striking back
+    }
+    const uint32_t u = sf3_at(0x06033BE0u) + who * 0xB0;
+    const int given = (int32_t)ld32(acts + 12), kind = item_get(ld16(u + AT_WORN)).kind, most = ld8(u + AT_CLASS) < 32 ? 150 : 1000;
+    for (uint32_t s = u + AT_SKILL; s < u + AT_SKILL + 16; s += 4) {
+        if (ld8(s) != kind) continue;
+        const int now = ld16(s + 2);
+        if (given > 0 && now < most) st16(s + 2, (uint32_t)std::min(now + given * (times - 1), most));
+        return;
+    }
+}
+
 bool tune_hook(SH2Context& c, uint32_t at) {
     const Tune& t = g_tune;
     uint32_t* r = c.r;
@@ -53,6 +72,7 @@ bool tune_hook(SH2Context& c, uint32_t at) {
     switch (at) {
     case 0x060807F0u:           // the experience of an action. It is added to a byte that may hold 99, and one level a time is raised
         if (t.exp > 100 && (int32_t)r[1] > 0) r[1] = (uint32_t)std::max((int)r[1], std::min((int)r[1] * t.exp / 100, 99));
+        if (t.skill > 1) train(r[8], t.skill);
         return true;
     case 0x060807A4u:           // the gold: the game's own limit for a battle's action
         if (t.gold > 100 && (int32_t)r[1] > 0) r[1] = (uint32_t)std::max((int)r[1], std::min((int)r[1] * t.gold / 100, 0x7FF4));

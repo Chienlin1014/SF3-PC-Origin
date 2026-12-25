@@ -181,7 +181,7 @@ static HMENU g_bar;                             // the menu bar; a full screen g
 
 // ---- the menu ----------------------------------------------------------------------------------------
 enum Page { P_MAIN, P_KEYS, P_TUNE, P_UNIT };
-enum MainRow { M_BACK, M_QSAVE, M_QLOAD, M_SPEED_ON, M_SPEED, M_SMOOTH, M_VOLUME, M_FULL, M_LANG, M_FONT, M_WINDOW, M_WIDE, M_DETAIL, M_FILTER, M_WATER, M_DEAD, M_TUNE, M_KEYS, M_QUIT, M_ROWS };
+enum MainRow { M_BACK, M_QSAVE, M_QLOAD, M_SPEED_ON, M_SPEED, M_ENEMY, M_SMOOTH, M_VOLUME, M_FULL, M_LANG, M_FONT, M_WINDOW, M_WIDE, M_DETAIL, M_FILTER, M_WATER, M_DEAD, M_TUNE, M_KEYS, M_QUIT, M_ROWS };
 static const int kKeyRows = ACT_COUNT + 2;      // the actions, the defaults, back
 static Page g_page;
 static int g_row, g_col;
@@ -240,6 +240,14 @@ static void menu_set(bool open) {
     else { g_mask = 0xFFFFFFFFu; config_save(); --g_host_paused; }
     g_menu_open = open;
 }
+// The speeds the menus offer; one in between, out of settings.ini, moves to the next in the direction pressed
+static const int kSpeeds[] = {100, 110, 120, 130, 140, 150, 175, 200, 250, 300}, kEnemySpeeds[] = {100, 150, 200, 300};
+template <int N> static int speed_step(const int (&list)[N], int v, int d) {
+    if (d > 0) { for (int s : list) if (s > v) return s; return list[N - 1]; }
+    for (int i = N - 1; i >= 0; --i) if (list[i] < v) return list[i];
+    return list[0];
+}
+static std::wstring enemy_name(int v) { return v == 100 ? T(L"關（原版）") : times(v); }
 static void speed_toggle() {
     g_conf.speed_on = !g_conf.speed_on;
     if (g_conf.speed_on && g_conf.speed == 100) g_conf.speed = 150;
@@ -297,7 +305,8 @@ static void quick_say() {
 static void main_change(int row, int d) {
     switch (row) {
     case M_SPEED_ON: speed_toggle(); break;
-    case M_SPEED: g_conf.speed = std::clamp(g_conf.speed + d * 5, 100, 150); break;
+    case M_SPEED: g_conf.speed = speed_step(kSpeeds, g_conf.speed, d); break;
+    case M_ENEMY: g_conf.enemy_speed = speed_step(kEnemySpeeds, g_conf.enemy_speed, d); break;
     case M_VOLUME: g_conf.volume = std::clamp(g_conf.volume + d * 5, 0, 100); break;
     case M_FULL: set_fullscreen(!g_conf.fullscreen); break;
     case M_WINDOW: g_conf.window = std::clamp(g_conf.window + d, 1, 8); window_size(); break;
@@ -317,6 +326,7 @@ static std::wstring main_value(int row) {
     case M_QLOAD: { std::wstring t = quick_time(false); return t.empty() ? T(L"（沒有）") : t; }
     case M_SPEED_ON: return g_conf.speed_on ? T(L"開") : T(L"關");
     case M_SPEED: return times(g_conf.speed);
+    case M_ENEMY: return enemy_name(g_conf.enemy_speed);
     case M_VOLUME: swprintf(s, 64, L"%d%%", g_conf.volume); break;
     case M_FULL: return g_conf.fullscreen ? T(L"開") : T(L"關");
     case M_WINDOW: swprintf(s, 64, L"%d × %d", window_w(g_conf.window), 240 * g_conf.window); break;
@@ -331,7 +341,7 @@ static std::wstring main_value(int row) {
     }
     return s;
 }
-static const wchar_t* const kMainName[M_ROWS] = {L"繼續遊戲", L"即時存檔", L"即時讀檔", L"倍速（移動、對話、戰場）", L"倍速數值", L"減少停頓", L"音量", L"全螢幕", L"語言", L"中文字型", L"視窗大小", L"畫面比例", L"內部解析度",
+static const wchar_t* const kMainName[M_ROWS] = {L"繼續遊戲", L"即時存檔", L"即時讀檔", L"倍速（移動、對話、戰場）", L"倍速數值", L"敵方回合加速", L"減少停頓", L"音量", L"全螢幕", L"語言", L"中文字型", L"視窗大小", L"畫面比例", L"內部解析度",
                                                  L"畫面濾鏡", L"水面修正（船底沉入水中）", L"搖桿推多少才動", L"數值與難度…", L"按鍵設定…", L"結束遊戲"};
 
 // The party's window: the game waits as it does for the menu, which is there again or not when it closes.
@@ -488,7 +498,7 @@ static void draw_menu(float w, float h) {
 // ---- the menu bar ------------------------------------------------------------------------------------------
 // Everything a mouse can reach at the top of the window, with the keys that do the same beside it.
 enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE, ID_BLOOD, ID_UI_CHINESE, ID_UI_JAPANESE,
-       ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000 };
+       ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000, ID_ENEMY = 9000, ID_SKILL = 10000 };
 static std::wstring keys_of(int action) {
     std::wstring s;
     for (int k : g_conf.key[action]) if (k) s += (s.empty() ? L"" : L"、") + key_name(k);
@@ -531,10 +541,12 @@ static void bar_fill(HMENU m, int which) {
     case 1:
         add(ID_SPEED_KEY, T(L"切換倍速") + keys_of(ACT_SPEED), g_conf.speed_on);
         line();
-        for (int v = 100; v <= 150; v += 10)
+        for (int v : kSpeeds)
             add(ID_SPEED + v, v == 100 ? T(L"原速") : times(v), g_conf.speed_on ? g_conf.speed == v : v == 100, true);
         line();
         add(ID_NONE, T(L"只加快移動、對話與戰場，音樂維持原速"));
+        line();
+        for (int v : kEnemySpeeds) add(ID_ENEMY + v, T(L"敵方回合加速：") + enemy_name(v), g_conf.enemy_speed == v, true);
         line();
         add(ID_SMOOTH_CPU, T(L"減少停頓（縮短轉場與換人時的等待）"), g_conf.smooth == 1);
         break;
@@ -604,6 +616,8 @@ static void bar_fill(HMENU m, int which) {
         for (int v : {1, 2, 3}) add(ID_FRIENDS + v, T(L"好感度 ") + std::to_wstring(v) + (v == 1 ? T(L"×（原版）") : L"×"), g_tune.friends == v, true);
         add(ID_KEEP, T(L"摯友判定失敗不扣好感度"), g_tune.keep);
         line();
+        for (int v : {1, 2, 3}) add(ID_SKILL + v, T(L"武器熟練度 ") + std::to_wstring(v) + (v == 1 ? T(L"×（原版）") : L"×"), g_tune.skill == v, true);
+        line();
         add(ID_GROWTH, T(L"升級成長每次都是最大值"), g_tune.growth);
         add(ID_FIX, T(L"修正原版成長資料錯誤（加洛修、巴納德）"), g_tune.fix);
         if (g_sf3_scenario == 2) add(ID_BLOOD, T(L"隱藏挑戰：神殿戰可以與血雨部隊為敵"), g_tune.blood);
@@ -629,7 +643,7 @@ static void tune_to(int row, int& v, int to) {
 }
 static void bar_command(int id) {
     if (id >= ID_DETAIL && id <= ID_DETAIL + 8) g_conf.detail = id - ID_DETAIL;
-    else     if (id >= ID_SPEED && id <= ID_SPEED + 150) {
+    else     if (id >= ID_SPEED && id <= ID_SPEED + 300) {
         int v = id - ID_SPEED;
         g_conf.speed_on = v > 100;
         if (v > 100) g_conf.speed = v;
@@ -638,11 +652,15 @@ static void bar_command(int id) {
         if (g_conf.fullscreen) set_fullscreen(false);
         g_conf.window = id - ID_WINDOW;
         window_size();
+    } else if (id >= ID_ENEMY && id <= ID_ENEMY + 300) {
+        g_conf.enemy_speed = id - ID_ENEMY;
+        osd(T(L"敵方回合加速：") + enemy_name(g_conf.enemy_speed));
     } else if (id >= ID_VOLUME && id <= ID_VOLUME + 100) g_conf.volume = id - ID_VOLUME;
     else if (id >= ID_DEAD && id <= ID_DEAD + 90) g_conf.deadzone = id - ID_DEAD;
     else if (id >= ID_EXP && id <= ID_EXP + 300) tune_to(T_EXP, g_tune.exp, id - ID_EXP);
     else if (id >= ID_GOLD && id <= ID_GOLD + 300) tune_to(T_GOLD, g_tune.gold, id - ID_GOLD);
     else if (id >= ID_FRIENDS && id <= ID_FRIENDS + 3) tune_to(T_FRIENDS, g_tune.friends, id - ID_FRIENDS);
+    else if (id >= ID_SKILL && id <= ID_SKILL + 3) tune_to(T_SKILL, g_tune.skill, id - ID_SKILL);
     else if (id >= ID_FONT && id < ID_FONT + (int)std::size(kFonts)) g_conf.font = kFonts[id - ID_FONT].face;
     else switch (id) {
     case ID_MENU: menu_set(!g_menu_open); break;
@@ -1028,10 +1046,13 @@ void host_present(const Frame& f) {
     { std::lock_guard<std::mutex> l(g_lock); g_new = f; g_have_new = true; }
     SetEvent(g_frame_event);
 }
+static int g_speed = 100;                       // percent, made up anew at each field
 uint16_t host_pad(int slot) {
     if (slot || g_cfg.headless) return 0;
-    if (g_menu_open) return 0;
-    uint32_t a = input_actions(), m = g_mask & a;
+    if (g_menu_open) { input_taken(); return 0; }
+    // Faster than the Saturn a key may be down and up again before the game looks; at its own speed it is asked as it always was
+    uint32_t a = input_actions(g_speed > 100), m = g_mask & a;
+    input_taken();
     g_mask = m;
     return saturn_buttons(a & ~m);
 }
@@ -1039,23 +1060,34 @@ bool host_pad_connected(int slot) { return slot == 0; }
 
 // The speed: only in the game's own scenes (towns, talk, battles), never for a movie or the title. The sound side
 // runs on sf3_sound_ns, which leaves the speed out, so music and effects sound as they do.
-static int g_forced;
-void sf3_force_speed(int percent) { g_forced = std::clamp(percent, 100, 150); }
-static int scene() {                            // 1 the game's own, 0 a movie, -1 not to be told: the title, or one is being loaded
-    if (const char* m = sh2_loaded_name(sf3_at(0x0605E000)); m && m[0] == 'X' && m[1] == '1') return !std::strstr(m, "MOV");
+static int g_forced, g_forced_enemy;
+void sf3_force_speed(int percent) { g_forced = std::clamp(percent, 100, 300); }
+void sf3_force_enemy_speed(int percent) { g_forced_enemy = std::clamp(percent, 100, 300); }
+static int scene(const char* (*name)(uint32_t) = sh2_loaded_name) {     // 1 the game's own, 0 a movie, -1 not to be told: the title, or one is being loaded
+    if (const char* m = name(sf3_at(0x0605E000)); m && m[0] == 'X' && m[1] == '1') return !std::strstr(m, "MOV");
     for (uint32_t at : {0x06054800u, 0x06056000u})          // a battle's program, where its scene has none of its own (scenario 1)
-        if (const char* m = sh2_loaded_name(at); m && !std::strcmp(m, "X007")) return 1;
+        if (const char* m = name(at); m && !std::strcmp(m, "X007")) return 1;
     return -1;
 }
-int sf3_speed() {
-    static int s = 100;
-    int want = g_forced ? g_forced : g_cfg.headless || !g_conf.speed_on ? 100 : g_conf.speed;
-    if (want == 100) return s = 100;
-    return s = scene() == 1 ? want : 100;
+// An enemy's turn goes on at its own speed, if that is the higher one (turn.cpp).
+static int g_speed_can = 300;                       // what this computer keeps up with (cpu_can)
+int sf3_speed() { return g_speed; }
+static void speed_choose() {
+    const int want = g_forced ? g_forced : g_cfg.headless || !g_conf.speed_on ? 100 : g_conf.speed;
+    const int foe = g_forced_enemy ? g_forced_enemy : g_cfg.headless ? 100 : g_conf.enemy_speed;
+    // People and the cursor on the map go on for as long as a direction is held, so a tap that is one step at the Saturn's pace
+    // would be three at three times that. So when a direction goes down the game keeps the Saturn's pace for the length of a tap.
+    static uint16_t was;
+    static int tap;
+    const uint16_t held = smpc_held() & (B_UP | B_DOWN | B_LEFT | B_RIGHT);
+    tap = held & ~was ? 8 : held && tap ? tap - 1 : 0;
+    was = held;
+    g_speed = std::max(want, foe) == 100 || scene(sh2_name_at) != 1 ? 100 : std::min(foe > want && sf3_enemy_turn() ? foe : tap ? 100 : want, g_speed_can);
 }
 
 // Fewer pauses: where the game has much to work out the Saturn left the picture standing. The game counts its time in
-// fields, so a quicker CPU only takes the waiting away. A computer that cannot keep up gets less of it (cpu_can).
+// fields, so a quicker CPU only takes the waiting away. A computer that cannot keep up gets less of it, and if that is not
+// enough less of the speed, or the sound would run dry again and again (cpu_can).
 static const int kSmooth = 300;
 static int g_cpu_forced, g_cpu_can = kSmooth;
 void sf3_force_cpu(int percent) { g_cpu_forced = std::clamp(percent, 100, 400); }
@@ -1080,7 +1112,9 @@ static void cpu_can(double worked, double had) {        // seconds
     static double w, h;
     w += worked; h += had;
     if (h < 0.5) return;
-    if (w > h * 0.7) g_cpu_can = std::max(100, g_cpu_can - 50);
+    if (g_speed > 100 && g_cpu_can == 100 && w > h * 0.9) g_speed_can = std::clamp((int)(g_speed * 0.8 * h / w), 100, 300);
+    else if (g_speed_can < 300 && w < h * 0.65) g_speed_can = std::min(300, g_speed_can + 20);
+    else if (w > h * 0.7) g_cpu_can = g_speed > 100 && w > h ? 100 : std::max(100, g_cpu_can - 50);
     else if (w < h * 0.35) g_cpu_can = std::min(kSmooth, g_cpu_can + 50);
     w = h = 0;
 }
@@ -1091,6 +1125,9 @@ bool game_hold() { g_hold.lock(); if (g_waiting) return true; g_hold.unlock(); r
 void game_release() { g_hold.unlock(); }
 
 void host_pace(uint64_t now) {
+    const int speed = g_speed;                          // of the field that has just ended
+    speed_choose();
+    sf3_repeat_waits(g_speed);
     if (g_cfg.headless) return;
     static LARGE_INTEGER freq;
     static double due;
@@ -1115,7 +1152,7 @@ void host_pace(uint64_t now) {
     auto clock = [&] { LARGE_INTEGER t; QueryPerformanceCounter(&t); return (double)t.QuadPart / freq.QuadPart; };
     double t = clock();
     static double began;                                // when the game went on after the last wait
-    const double step = (double)(now - last) / 1e9 * 100 / sf3_speed();
+    const double step = (double)(now - last) / 1e9 * 100 / speed;
     if (began && t - began < 0.1) cpu_can(t - began, step);
     due += step;
     last = now;

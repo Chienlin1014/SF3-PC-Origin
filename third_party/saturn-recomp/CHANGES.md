@@ -14,7 +14,7 @@
 - `cdrom.cpp`：音樂軌改為按軌判斷（同一個 BIN 可以同時有資料軌與音樂軌），支援 CUE 的 `PREGAP`。
 - `cdblock.cpp`：沒有自己答案的指令（`has_no_answer`）結束時一律回報目前的光碟狀態。問題是看 sfiii-native v0.9.7 的修正紀錄才知道的。
 - `sound.cpp`：聲音使用自己的時鐘，遊戲倍速時音樂與音效維持原速。
-- `machine.cpp`、`app/main.cpp`：接上本專案的視窗（`runtime/host/`）與 `--speed`。
+- `machine.cpp`、`app/main.cpp`：接上本專案的視窗（`runtime/host/`）與 `--speed`、`--enemy-speed`。
 - `onchip.cpp`：16 位元組 DMA 傳完整筆數；除法器以絕對值計算再補回正負號，溢位與 DVDNTUH/DVDNTUL 依硬體手冊。
 - `video.cpp`：每條掃描線把暫存器交給本專案的 GPU 繪圖。
 - `vdp1.cpp`：繪製、清除、CPU 寫入 framebuffer 時通知本專案的 GPU 繪圖；`video.cpp`：視窗畫面由本專案產生時不做軟體合成。
@@ -36,7 +36,8 @@
 - `state.cpp`：載入狀態後重新辨識記憶體裡的程式（`sh2_forget`）。
 - `cdrom.cpp`、`saturn.h`：`cdrom_keep` 在背景把映像檔讀進記憶體，記憶體不足時只預讀或歸還。
 - `cdblock.cpp`：讀資料的速度可提高（`sf3_disc`），播放途中改變也不會跳段。
-- `machine.cpp`、`main.cpp`：主 CPU 的速度可提高（`sf3_cpu`、`--cpu 百分比`）；`video.cpp`：環境變數 `SF3_FIELDS=檔案` 逐格記下畫面更新與所花時間。
+- `machine.cpp`、`main.cpp`：主 CPU 的速度可提高（`sf3_cpu`、`--cpu 百分比`）；`video.cpp`：環境變數 `SF3_FIELDS=檔案` 逐格記下畫面更新、所花時間、倍速與輪到誰。
+- `machine.cpp`：在 Windows 上副 CPU 改用同一條執行緒的 fiber，不再每次交接都喚醒另一條執行緒（有些戰鬥因此省下兩成時間，3 倍速才跟得上）；`smpc.cpp`：`smpc_held` 告訴倍速現在按著什麼。
 - `cdblock.cpp`：每個磁區傳完時告知分派核心（`sh2_arrived`），由此知道哪個程式載入到哪裡；`cdrom.cpp`：`cdrom_files` 列出光碟根目錄的檔案位置。
 - `cdrom.cpp`：`cdrom_give_room` 讓光碟上的檔案有更大的空間（位置放在光碟結尾之後），讀取當下可依條件換成另一份內容；`main.cpp`：啟動時載入 `games/*.blood`。
 - `scsp.cpp`：第三部的海浪聲（音高與音量都隨雜訊大幅跳動的那一種音源）改為每個取樣都用新的亂數，並隨浪的起落調整高頻，聽起來是海浪而不是沙沙聲；其他聲音不變。

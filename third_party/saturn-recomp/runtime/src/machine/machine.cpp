@@ -37,6 +37,13 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -345,7 +352,17 @@ void sh2_slave_waits();
 bool sh2_slave_known();
 static int g_slave_polls;
 
+#ifdef _WIN32
+// SF3-PC-Origin: two fibers of one thread. The CPUs take turns thousands of times a second, and waking another thread
+// each time took a fifth of all the time in some battles.
+static void* g_fiber[2];
+#endif
 static void give(int to) {          // hand the CPU over and wait until it comes back
+#ifdef _WIN32
+    g_turn = to;
+    SwitchToFiber(g_fiber[to]);
+    return;
+#endif
     std::unique_lock<std::mutex> lk(g_mu);
     g_turn = to;
     g_cv.notify_all();
@@ -365,10 +382,12 @@ static void to_master() {
 }
 
 static void slave_main() {
+#ifndef _WIN32
     {
         std::unique_lock<std::mutex> lk(g_mu);
         g_cv.wait(lk, [] { return g_turn == 1; });
     }
+#endif
     g_cpu = &g_slave;
     for (;;) {
         try {
@@ -447,7 +466,13 @@ void state_drop_slave() {
 static void slave_thread() {
     if (g_slave_thread) return;
     g_slave_thread = true;
+#ifdef _WIN32
+    g_fiber[0] = ConvertThreadToFiber(nullptr);
+    g_fiber[1] = CreateFiberEx(0, 8 << 20, 0, [](void*) { slave_main(); }, nullptr);
+    if (!g_fiber[0] || !g_fiber[1]) sat_fatal("no room for the slave");
+#else
     std::thread(slave_main).detach();
+#endif
 }
 
 // SF3-PC-Origin: a state was loaded. The slave's own thread takes it up where it was, at the slave's next turn.

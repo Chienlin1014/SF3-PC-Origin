@@ -185,6 +185,8 @@ static void sample_host() {
     }
 }
 
+uint16_t smpc_held() { return g_script_pressed[0] | g_host_pressed[0]; }
+
 // pad p now, active low: byte 1 RIGHT LEFT DOWN UP START A C B, byte 2 R X Y Z L 1 1 1
 static uint16_t pad_now(int p) {
     while (g_script_pos < g_script.size() && g_script[g_script_pos].vblank <= sat_vblanks() &&

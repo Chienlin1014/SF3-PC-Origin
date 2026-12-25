@@ -14,10 +14,15 @@ bool sf3_copies_wait();                     // copies to the display chip are du
 void sh2_forget();                          // look anew for the converted programs in memory
 void sh2_arrived(uint32_t fad, const uint8_t* data, uint32_t bytes);    // the game has taken that much of a sector from the drive
 const char* sh2_loaded_name(uint32_t addr); // the converted program at an address now, or null
+const char* sh2_name_at(uint32_t addr);     // the same, also where nothing has run since a quick save was loaded
 int  sf3_cpu();                             // percent of the Saturn's pace the main CPU works at now
 int  sf3_disc();                            // times the drive's usual pace that it reads data at now
 void sf3_force_cpu(int percent);            // --cpu, for headless tests
-int  sf3_speed();                           // percent the game runs at now
+int  sf3_speed();                           // percent the game runs at now, made up anew at each field
+void sf3_repeat_waits(int speed);           // each field: a held button counts again after as long as on the Saturn
+void sf3_force_enemy_speed(int percent);    // --enemy-speed, for headless tests
+int  sf3_turn();                            // whose turn it is in a battle, the unit's number, or -1 (turn.cpp)
+bool sf3_enemy_turn();                      // an enemy has its turn, and nobody is talking
 void sf3_host_start(SaturnConfig& cfg);     // before anything else, with a window
 void sf3_force_speed(int percent);         // --speed, for headless tests
 void sf3_video_line(int line);              // the raster is at the start of a line of the picture

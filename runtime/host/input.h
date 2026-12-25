@@ -8,5 +8,6 @@ int      input_pad_count();
 void     input_key(int vk, bool down);      // from the window
 void     input_clear();                     // the window lost the keyboard
 uint32_t actions_of(uint32_t pads, const bool* keys);
-uint32_t input_actions();                   // a bit per Action, now
+uint32_t input_actions(bool hits = false);  // a bit per Action, now; hits: also the keys pressed and let go since input_taken
+void     input_taken();
 uint16_t saturn_buttons(uint32_t actions);  // host.h's B_ bits

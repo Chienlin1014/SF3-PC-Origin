@@ -7,6 +7,7 @@
 #include <mutex>
 
 static std::atomic<bool> g_key[256];
+static std::atomic<ULONGLONG> g_hit[256];   // when it went down, until the game has asked
 static std::mutex g_pad_lock;               // the game's and the window's threads both ask
 static ULONGLONG g_retry[XUSER_MAX_COUNT];
 static bool g_there[XUSER_MAX_COUNT];
@@ -44,8 +45,8 @@ uint32_t input_pads() {
 }
 int input_pad_count() { std::lock_guard<std::mutex> l(g_pad_lock); int n = 0; for (bool t : g_there) n += t; return n; }
 
-void input_key(int vk, bool down) { if (vk > 0 && vk < 256) g_key[vk] = down; }
-void input_clear() { for (auto& k : g_key) k = false; }
+void input_key(int vk, bool down) { if (vk > 0 && vk < 256 && !g_key[vk].exchange(down) && down) g_hit[vk] = GetTickCount64(); }
+void input_clear() { for (auto& k : g_key) k = false; for (auto& k : g_hit) k = 0; }
 
 uint32_t actions_of(uint32_t pads, const bool* keys) {
     uint32_t a = 0;
@@ -56,11 +57,13 @@ uint32_t actions_of(uint32_t pads, const bool* keys) {
         }
     return a;
 }
-uint32_t input_actions() {
+uint32_t input_actions(bool hits) {
     bool keys[256];
-    for (int i = 0; i < 256; ++i) keys[i] = g_key[i];
+    const ULONGLONG old = GetTickCount64() - 100;       // from before the game was loading something: no longer meant
+    for (int i = 0; i < 256; ++i) keys[i] = g_key[i] || (hits && g_hit[i] > old);
     return actions_of(input_pads(), keys);
 }
+void input_taken() { for (auto& k : g_hit) k = 0; }
 
 uint16_t saturn_buttons(uint32_t a) {
     static const uint16_t bit[ACT_START + 1] = {B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_C, B_X, B_Y, B_Z, B_L, B_R, B_START};

@@ -75,13 +75,14 @@ static void dump(const char* prefix, uint64_t n) {
 
 static void vblank_in(uint64_t now) {
     ++g_vblanks;
-    // SF3-PC-Origin: SF3_FIELDS=FILE, a line a field: its number, the pictures the game has made, microseconds it took us
+    // SF3-PC-Origin: SF3_FIELDS=FILE, a line a field: its number, the pictures the game has made, microseconds it took us,
+    // the scene's program, the speed in percent, whose turn it is in a battle (-1: nobody's) and what is there for talk or walking
     static FILE* const fields = std::getenv("SF3_FIELDS") ? std::fopen(std::getenv("SF3_FIELDS"), "w") : nullptr;
     if (fields) {
         static auto was = std::chrono::steady_clock::now();
         auto is = std::chrono::steady_clock::now();
-        const char* scene = sh2_loaded_name(sf3_at(0x0605E000));
-        std::fprintf(fields, "%llu %llu %lld %s\n", (unsigned long long)g_vblanks, (unsigned long long)vdp1_frame_changes(), (long long)std::chrono::duration_cast<std::chrono::microseconds>(is - was).count(), scene ? scene : "-");
+        const char *scene = sh2_loaded_name(sf3_at(0x0605E000)), *talk = sh2_loaded_name(0x06070000);
+        std::fprintf(fields, "%llu %llu %lld %s %d %d %s\n", (unsigned long long)g_vblanks, (unsigned long long)vdp1_frame_changes(), (long long)std::chrono::duration_cast<std::chrono::microseconds>(is - was).count(), scene ? scene : "-", sf3_speed(), sf3_turn(), talk ? talk : "-");
         std::fflush(fields);
         was = is;
     }

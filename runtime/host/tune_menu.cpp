@@ -45,7 +45,7 @@ static bool backup() {                              // false: it could not be ma
 bool tune_backup() { return backup(); }
 
 // ---- the page ----------------------------------------------------------------------------------------------------
-static const wchar_t* const kName[T_ROWS] = {L"戰鬥獲得的經驗值", L"戰鬥獲得的金錢", L"同伴好感度增加", L"摯友判定失敗時", L"升級時的能力成長", L"原版成長資料錯誤", L"隱藏挑戰：血雨部隊",
+static const wchar_t* const kName[T_ROWS] = {L"戰鬥獲得的經驗值", L"戰鬥獲得的金錢", L"同伴好感度增加", L"武器熟練度增加", L"摯友判定失敗時", L"升級時的能力成長", L"原版成長資料錯誤", L"隱藏挑戰：血雨部隊",
                                              L"敵人的強度", L"持有金錢", L"角色能力…", L"倍率與成長恢復原版", L"開啟存檔備份資料夾", L"返回"};
 const wchar_t* tune_name(int r) { return T(kName[r]); }
 static const wchar_t* const kNoGame = L"（進入遊戲後才能調整）";
@@ -56,6 +56,7 @@ std::wstring tune_value(int r) {
     case T_EXP: return rate(g_tune.exp);
     case T_GOLD: return rate(g_tune.gold);
     case T_FRIENDS: return rate(g_tune.friends * 100);
+    case T_SKILL: return rate(g_tune.skill * 100);
     case T_KEEP: return g_tune.keep ? T(L"不扣好感度") : T(L"扣 10 點（原版）");
     case T_GROWTH: return g_tune.growth ? T(L"每次都是最大值") : T(L"隨機（原版）");
     case T_FIX: return g_tune.fix ? T(L"修正") : T(L"不修正（原版）");
@@ -74,6 +75,7 @@ std::wstring tune_foot(int r) {
     switch (r) {
     case T_EXP: return T(L"每次行動最多 99 點，一次最多升一級");
     case T_FRIENDS: return T(L"回復、輔助同伴，或接連攻擊同一個敵人時");
+    case T_SKILL: return T(L"上限和原版一樣：轉職前 150 點，轉職後約 1000 點");
     case T_GROWTH: return T(L"最大值是原版擲骰能得到的最好結果");
     case T_FIX: return T(L"加洛修 20～29 級升級會扣 HP、巴納德轉職後速度多 1");
     case T_BLOOD: return T(L"神殿戰開場會問要不要與血雨部隊為敵，選「否」就和原版一樣");
@@ -107,6 +109,7 @@ void tune_change(int r, int d, int fast) {
     case T_EXP: g_tune.exp = step(g_tune.exp, {100, 150, 200, 300}, d); break;
     case T_GOLD: g_tune.gold = step(g_tune.gold, {100, 150, 200, 300}, d); break;
     case T_FRIENDS: g_tune.friends = step(g_tune.friends, {1, 2, 3}, d); break;
+    case T_SKILL: g_tune.skill = step(g_tune.skill, {1, 2, 3}, d); break;
     case T_KEEP: g_tune.keep ^= 1; break;
     case T_GROWTH: g_tune.growth ^= 1; break;
     case T_FIX: g_tune.fix ^= 1; break;

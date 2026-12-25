@@ -281,6 +281,30 @@ bool sf3_copies_wait() {
     return ld32(count) != 0;
 }
 
+// A button held down counts again after 20 fields and then every 6. When the game goes faster than the Saturn those are over
+// sooner, and an ordinary tap would count twice. So then only as many fields are taken off that wait as the Saturn would have
+// had by now: the game's own count of it gets the others back. Called once a field. The routine that counts is the same on every disc.
+void sf3_repeat_waits(int speed) {
+    static uint32_t found, count;
+    static int was, over;
+    static const uint16_t code[] = {0xE214, 0xD113, 0xA011, 0x2121, 0xD113, 0x6111, 0x611D, 0x3210, 0x8F09, 0xE2FF};
+    auto here = [](uint32_t a) { uint32_t i = 0; while (i < std::size(code) && ld16(a + i * 2) == code[i]) ++i; return i == std::size(code); };
+    if (speed <= 100) { was = over = 0; return; }
+    if (!found || !here(found)) {
+        found = 0;
+        for (uint32_t a = 0x06010000; a < 0x06014000 && !found; a += 2) if (here(a)) found = a;
+        if (!found) return;
+        count = ld32(((found + 2 + 4) & ~3u) + (code[1] & 0xFFu) * 4);
+    }
+    if (!SH2_IS_WRAM_H(count) || (count & 1)) return;
+    int now = (int16_t)ld16(count);
+    if (was > 0 && now == was - 1) {
+        if ((over += 100) >= speed) over -= speed;                      // this one counts
+        else st16(count, (uint16_t)(now = was));
+    }
+    was = now;
+}
+
 // ---- the interpreter ---------------------------------------------------------------------------------
 // Its instructions are generated from the converter's own table (isa.py), so both agree on every one, and it
 // spends the budget and polls at the same places: a run is the same run either way.
@@ -414,6 +438,12 @@ const char* sh2_loaded_name(uint32_t a) {
     setup();
     Loaded* l = g_page[page_of(a)];
     return l && a - l->m->base < l->m->size && still(*l) ? l->m->name : nullptr;
+}
+// Also where nothing has run yet since the memory was replaced: all of the program's code is compared then.
+const char* sh2_name_at(uint32_t a) {
+    if (const char* n = sh2_loaded_name(a)) return n;
+    for (uint16_t i : g_can[page_of(a)]) if (const SH2Module* m = g_mods[i].m; a - m->base < m->size && matches(m)) return m->name;
+    return nullptr;
 }
 void sh2_report(const char* path) {
     if (g_calls_to) if (FILE* f = std::fopen(g_calls_to, "w")) { for (auto& [k, n] : g_calls) std::fprintf(f, "%08X %08X %u\n", k.first, k.second, n); std::fclose(f); }

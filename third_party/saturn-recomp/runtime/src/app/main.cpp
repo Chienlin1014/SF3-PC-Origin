@@ -181,6 +181,7 @@ static int parse_args(SaturnConfig& cfg, bool& launcher, int argc, char** argv) 
         else if (!std::strcmp(a, "--gpu-soft-sprites")) g_sf3_soft_sprites = true;
         else if (!std::strcmp(a, "--cpu") && more) sf3_force_cpu(std::atoi(argv[++i]));
         else if (!std::strcmp(a, "--speed") && more) sf3_force_speed(std::atoi(argv[++i]));
+        else if (!std::strcmp(a, "--enemy-speed") && more) sf3_force_enemy_speed(std::atoi(argv[++i]));
         else {
             std::fprintf(stderr, "usage: saturn --cue GAME.cue [--out DIR] [--headless] [--fullscreen] [--scale N] [--settings FILE]\n"
                                  "             [--vblanks N] [--starts N] [--trace] [--realtime] [--accurate-drive] [--input VBLANK:BUTTONS,...|@FILE]\n"

@@ -15,8 +15,9 @@ const int kBinds = 2;               // inputs an action can have on each device
 struct Config {
     std::string disc;
     std::string discs[4];           // of the scenarios, when one program is for all of them (runtime/native)
-    int speed = 100;                // percent, 100-150: what the speed button switches to
+    int speed = 100;                // percent, 100-300: what the speed button switches to
     bool speed_on = false;
+    int enemy_speed = 100;          // percent, 100-300: at least this while an enemy has its turn; 100 off
     int volume = 80;                // percent
     bool fullscreen = false;
     int window = 3;                 // times 240 lines

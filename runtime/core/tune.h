@@ -8,6 +8,7 @@ struct SH2Context;
 struct Tune {                   // as the disc has it; the window takes the player's choice from settings.ini
     int exp = 100, gold = 100;  // percent of what an action in battle gives
     int friends = 1;            // times the points two allies get for helping each other
+    int skill = 1;              // times the points an action in battle gives to the skill with the weapon
     int keep = 0;               // 1: a failed roll at the highest friendship takes nothing away
     int growth = 0;             // 1: a level gives the most the original could roll
     int blood = 0;              // 1: scenario 2's temple battle asks whether the Blood Rain force are enemies (blood.cpp)
