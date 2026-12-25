@@ -40,7 +40,7 @@ def main(game, *targets):
          'rule cc\n  command = cl $flags /showIncludes /Fo$out $in\n  deps = msvc\n  description = $in',
          'rule gen\n  command = cl $flags /Fo$out $in\n  description = $in',
          'rule link\n  command = link /nologo /SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup /MANIFEST:EMBED /MANIFESTINPUT:runtime/host/app.manifest /MANIFESTUAC:NO /STACK:16777216 /MAP:$out.map /OUT:$out @$out.rsp\n  rspfile = $out.rsp\n  rspfile_content = $in $libs\n  description = link $out']
-    libs = 'ws2_32 comctl32 user32 gdi32 comdlg32 ole32 shell32 winmm d3d11 dxgi d2d1 dwrite xaudio2 xinput uuid winhttp bcrypt'
+    libs = 'ws2_32 comctl32 user32 gdi32 comdlg32 ole32 shell32 winmm d3d11 dxgi d2d1 dwrite xaudio2 xinput hid cfgmgr32 uuid winhttp bcrypt'
     n[0:0] = []
     n.append('rule hlsl\n  command = fxc /nologo /O1 $args /Fh $out $in\n  description = $in')
     shaders = []

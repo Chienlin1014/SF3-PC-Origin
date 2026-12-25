@@ -1,17 +1,29 @@
 // SF3-PC-Origin - the player's settings, kept in settings.ini beside the program.
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 enum Action {
     ACT_UP, ACT_DOWN, ACT_LEFT, ACT_RIGHT, ACT_A, ACT_B, ACT_C, ACT_X, ACT_Y, ACT_Z, ACT_L, ACT_R, ACT_START,
     ACT_SPEED, ACT_MENU, ACT_FULLSCREEN, ACT_SHOT, ACT_QSAVE, ACT_QLOAD, ACT_COUNT
 };
-enum PadCode {      // an Xbox controller's inputs; the first 16 are XInput's button bits
-    PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_START, PAD_BACK, PAD_L3, PAD_R3, PAD_LB, PAD_RB, PAD_A = 12, PAD_B, PAD_X, PAD_Y,
+enum PadCode {      // an Xbox controller's inputs, and by their places those of the other kinds we know; the first 16 are XInput's button bits
+    PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT, PAD_START, PAD_BACK, PAD_L3, PAD_R3, PAD_LB, PAD_RB, PAD_HOME, PAD_TOUCH, PAD_A, PAD_B, PAD_X, PAD_Y,
     PAD_LT, PAD_RT, PAD_LS_UP, PAD_LS_DOWN, PAD_LS_LEFT, PAD_LS_RIGHT, PAD_RS_UP, PAD_RS_DOWN, PAD_RS_LEFT, PAD_RS_RIGHT, PAD_COUNT
 };
+enum HidCode { HID_HAT = 32, HID_AXIS = 40, HID_COUNT = 56 };     // of a kind we do not know: button 1 is 0; two hats, up down left right; eight axes, - and +
+enum PadType { PT_XBOX, PT_PS3, PT_PS4, PT_PS5, PT_EDGE, PT_SWITCH, PT_JOYCON, PT_OTHER };
 const int kBinds = 2;               // inputs an action can have on each device
+struct PadConf {                    // a kind of controller and what its inputs do
+    int type = PT_XBOX, vendor = 0, product = 0, buttons = 0;
+    std::string name;               // UTF-8, as the device calls itself; for the kinds we know, our name
+    int bind[ACT_COUNT][kBinds];    // PadCode or HidCode, -1 none
+    bool keep = false;              // to be written to settings.ini: the player changed it, or has been told about it
+    PadConf() { defaults(); }
+    void defaults();
+};
 struct Config {
     std::string disc;
     std::string discs[4];           // of the scenarios, when one program is for all of them (runtime/native)
@@ -35,17 +47,21 @@ struct Config {
     std::string update_skip;        // the version the player does not want to hear about
     int deadzone = 30;              // percent of a stick's way
     int key[ACT_COUNT][kBinds];     // virtual-key codes, 0 none
-    int pad[ACT_COUNT][kBinds];     // PadCode, -1 none
+    PadConf xbox;
+    std::vector<std::unique_ptr<PadConf>> pads;     // the other kinds ever set up or connected; config_pad adds, nothing is taken out
     Config() { default_keys(); }
     void default_keys();
 };
 extern Config g_conf;
 extern const char* const kActionId[ACT_COUNT];
 extern const wchar_t* const kActionName[ACT_COUNT];
-const wchar_t* pad_name(int code);
+std::wstring pad_name(int type, int code);              // as it is printed on that kind
+std::wstring pad_title(const PadConf& c);               // what the kind is called
+PadConf* config_pad(int type, int vendor, int product, const std::string& name, int buttons);     // the settings of that kind, made when new
 std::wstring key_name(int vk);
 std::string exe_dir();              // with a slash at its end
 void config_load();
 void config_save();
+void config_pads_default();        // of every kind but Xbox
 // One input drives one action on a device: it leaves the action that had it.
-void config_bind(bool pad, int action, int slot, int code);
+void config_bind(int (&bind)[ACT_COUNT][kBinds], int none, int action, int slot, int code);

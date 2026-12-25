@@ -7,6 +7,7 @@
 #include "host.h"
 #include "config.h"
 #include "input.h"
+#include "keys_page.h"
 #include "sf3.h"
 #include "text.h"
 #include "tune.h"
@@ -182,13 +183,10 @@ static HMENU g_bar;                             // the menu bar; a full screen g
 // ---- the menu ----------------------------------------------------------------------------------------
 enum Page { P_MAIN, P_KEYS, P_TUNE, P_UNIT };
 enum MainRow { M_BACK, M_QSAVE, M_QLOAD, M_SPEED_ON, M_SPEED, M_ENEMY, M_SMOOTH, M_VOLUME, M_FULL, M_LANG, M_FONT, M_WINDOW, M_WIDE, M_DETAIL, M_FILTER, M_WATER, M_DEAD, M_TUNE, M_KEYS, M_QUIT, M_ROWS };
-static const int kKeyRows = ACT_COUNT + 2;      // the actions, the defaults, back
 static Page g_page;
-static int g_row, g_col;
-static int page_rows() { return g_page == P_MAIN ? (int)M_ROWS : g_page == P_TUNE ? (int)T_ROWS : g_page == P_UNIT ? (int)U_ROWS : kKeyRows; }
+static int g_row;
+static int page_rows() { return g_page == P_MAIN ? (int)M_ROWS : g_page == P_TUNE ? (int)T_ROWS : (int)U_ROWS; }
 static bool g_by_pad;                           // the menu is being used with a controller, which the party window has no use for
-static bool g_capture;                          // waiting for the input to use
-static uint32_t g_capture_held;                 // pad inputs that were down when the wait began
 static std::wstring g_osd;
 static ULONGLONG g_osd_until;
 static std::wstring g_status;                   // the bottom line: the GPU, the pads
@@ -236,8 +234,9 @@ static void wide_toggle() {
 
 static void menu_set(bool open) {
     if (open == g_menu_open) return;
-    if (open) { g_page = P_MAIN; g_row = 0; g_col = 0; g_capture = false; ++g_host_paused; }
+    if (open) { g_page = P_MAIN; g_row = 0; ++g_host_paused; }
     else { g_mask = 0xFFFFFFFFu; config_save(); --g_host_paused; }
+    if (open) g_osd_until = 0;
     g_menu_open = open;
 }
 // The speeds the menus offer; one in between, out of settings.ini, moves to the next in the direction pressed
@@ -344,6 +343,8 @@ static std::wstring main_value(int row) {
 static const wchar_t* const kMainName[M_ROWS] = {L"繼續遊戲", L"即時存檔", L"即時讀檔", L"倍速（移動、對話、戰場）", L"倍速數值", L"敵方回合加速", L"減少停頓", L"音量", L"全螢幕", L"語言", L"中文字型", L"視窗大小", L"畫面比例", L"內部解析度",
                                                  L"畫面濾鏡", L"水面修正（船底沉入水中）", L"搖桿推多少才動", L"數值與難度…", L"按鍵設定…", L"結束遊戲"};
 
+static PadConf* g_new_pad;                      // the one the note was about, until another is used
+static void guide_open();
 // The party's window: the game waits as it does for the menu, which is there again or not when it closes.
 static bool g_party_alone;
 static void party_open(bool alone) {
@@ -356,9 +357,10 @@ static void party_open(bool alone) {
     party_window_open(g_wnd, [] { input_clear(); if (g_party_alone) menu_set(false); });
 }
 
-enum Nav { N_UP, N_DOWN, N_LEFT, N_RIGHT, N_OK, N_BACK, N_CLEAR };
 static int g_repeats;                           // how often in a row the held direction has come again
-static void menu_nav(int n) {
+static void keys_leave() { g_page = P_MAIN; g_row = M_KEYS; }
+static void menu_nav(int n, const PadConf* by = nullptr) {
+    if (g_page == P_KEYS) { if (keys_nav(n, by)) keys_leave(); return; }
     int rows = page_rows(), fast = g_repeats > 40 ? 2 : g_repeats > 12 ? 1 : 0;
     if (n == N_UP) g_row = (g_row + rows - 1) % rows;
     if (n == N_DOWN) g_row = (g_row + 1) % rows;
@@ -369,7 +371,7 @@ static void menu_nav(int n) {
         if (n == N_OK) {
             if (g_row == M_BACK) menu_set(false);
             else if (g_row == M_QSAVE || g_row == M_QLOAD) { sf3_quick(g_row == M_QSAVE ? QUICK_SAVE : QUICK_LOAD); menu_set(false); }
-            else if (g_row == M_KEYS) { g_page = P_KEYS; g_row = g_col = 0; }
+            else if (g_row == M_KEYS) { g_page = P_KEYS; keys_open(); }
             else if (g_row == M_TUNE) { g_page = P_TUNE; g_row = 0; }
             else if (g_row == M_QUIT) g_quit = true;
             else main_change(g_row, 1);
@@ -394,27 +396,15 @@ static void menu_nav(int n) {
         if (n == N_OK || (n == N_RIGHT && g_row != U_HEAL)) unit_change(g_row, 1, fast);
         return;
     }
-    if (n == N_LEFT) g_col = (g_col + 3) % 4;
-    if (n == N_RIGHT) g_col = (g_col + 1) % 4;
-    if (n == N_BACK || (n == N_OK && g_row == ACT_COUNT + 1)) { g_page = P_MAIN; g_row = M_KEYS; return; }
-    if (n == N_OK && g_row == ACT_COUNT) { g_conf.default_keys(); return; }
-    if (g_row >= ACT_COUNT) return;
-    if (n == N_OK) { g_capture = true; g_capture_held = input_pads(); }
-    if (n == N_CLEAR && g_row != ACT_MENU) config_bind(g_col >= 2, g_row, g_col & 1, g_col >= 2 ? -1 : 0);
 }
 
 static D2D1_RECT_F g_panel;                     // where the menu was drawn, for the mouse
 static float g_row_h, g_rows_top, g_back_l, g_back_r;     // ... and the arrow that takes from a number
 static void menu_click(float x, float y) {
-    if (g_capture || x < g_panel.left || x > g_panel.right || y < g_rows_top) return;
+    if (x < g_panel.left || x > g_panel.right || y < g_rows_top) return;
     int r = (int)((y - g_rows_top) / g_row_h);
     if (r >= page_rows()) return;
     g_row = r;
-    if (g_page == P_KEYS) {
-        float k = (x - g_panel.left) / (g_panel.right - g_panel.left);
-        if (r < ACT_COUNT && k < .28f) return;
-        g_col = std::clamp((int)((k - .28f) / .18f), 0, 3);
-    }
     // on a number, the left arrow takes from it
     menu_nav((g_page == P_TUNE || g_page == P_UNIT) && x > g_back_l && x < g_back_r ? N_LEFT : N_OK);
 }
@@ -434,76 +424,75 @@ static void draw_menu(float w, float h) {
     auto note = [&] {
         if (GetTickCount64() >= g_osd_until) return;
         float s = std::max(14.f, h / 24);
+        s = std::min(s, w / (g_osd.size() + 3.f));          // a long one in a small window
         b->SetColor(D2D1::ColorF(0, 0, 0, g_menu_open ? .85f : .6f));
         g_d2d->FillRectangle(D2D1::RectF(s, s * .7f, s * 1.8f + g_osd.size() * s, s * 2.5f), b.Get());
         text(g_osd, s * 1.4f, s * .8f, w, s, 0xFFFFFF, 0, true);
     };
     if (!g_menu_open) { note(); return; }
+    if (g_page == P_KEYS) { b->SetColor(D2D1::ColorF(0, 0, 0, .55f)); g_d2d->FillRectangle(D2D1::RectF(0, 0, w, h), b.Get()); keys_draw(g_d2d.Get(), g_write.Get(), w, h, GetTickCount64() < g_osd_until ? g_osd : L""); return; }
     b->SetColor(D2D1::ColorF(0, 0, 0, .55f));
     g_d2d->FillRectangle(D2D1::RectF(0, 0, w, h), b.Get());
     int rows = page_rows();
-    float rh = std::min(h * .92f / (rows + 3.2f), 46.f), fs = rh * .56f, pw = std::min(w * .96f, rh * (g_page == P_MAIN ? 15.f : g_page == P_KEYS ? 24.f : 19.f)), ph = rh * (rows + 3.2f);
+    float rh = std::min(h * .92f / (rows + 3.2f), 46.f), fs = rh * .56f, pw = std::min(w * .96f, rh * (g_page == P_MAIN ? 15.f : 19.f)), ph = rh * (rows + 3.2f);
     g_panel = D2D1::RectF((w - pw) / 2, (h - ph) / 2, (w + pw) / 2, (h + ph) / 2);
     g_row_h = rh; g_rows_top = g_panel.top + rh * 1.9f;
     b->SetColor(D2D1::ColorF(0x10243A, .96f));
     g_d2d->FillRoundedRectangle(D2D1::RoundedRect(g_panel, 10, 10), b.Get());
     float x = g_panel.left + rh * .7f, in = pw - rh * 1.4f;
-    const wchar_t* const title[] = {L"SF3-PC-Origin", T(L"按鍵設定"), T(L"數值與難度"), T(L"角色能力")};
+    const wchar_t* const title[] = {L"SF3-PC-Origin", L"", T(L"數值與難度"), T(L"角色能力")};
     text(title[g_page], x, g_panel.top + rh * .4f, in, fs * 1.25f, 0xF2D27A, 0, true);
-    if (g_page == P_KEYS) for (int c = 0; c < 4; ++c) {
-        const wchar_t* const head[4] = {T(L"鍵盤"), T(L"鍵盤（備用）"), T(L"手把"), T(L"手把（備用）")};
-        text(head[c], g_panel.left + pw * (.28f + .18f * c), g_panel.top + rh * 1.1f, pw * .17f, fs * .85f, 0x9FB6CC, 1);
-    }
     for (int r = 0; r < rows; ++r) {
         float y = g_rows_top + rh * r, ty = y + rh * .06f;
         bool sel = r == g_row;
         if (sel) {
             b->SetColor(D2D1::ColorF(0x2C5B8A));
             float l = g_panel.left + 6, rr = g_panel.right - 6;
-            if (g_page == P_KEYS && r < ACT_COUNT) { l = g_panel.left + pw * (.28f + .18f * g_col); rr = l + pw * .17f; }
             g_d2d->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(l, y, rr, y + rh * .95f), 6, 6), b.Get());
         }
         uint32_t c = sel ? 0xFFFFFF : 0xD5DEE8;
-        if (g_page != P_KEYS) {
-            text(g_page == P_MAIN ? T(kMainName[r]) : g_page == P_TUNE ? tune_name(r) : unit_name(r), x, ty, in, fs, c);
-            std::wstring v = g_page == P_MAIN ? main_value(r) : g_page == P_TUNE ? tune_value(r) : unit_value(r);
-            if (sel && !v.empty() && !(g_page == P_MAIN && r == M_QLOAD)) v = L"◀  " + v + L"  ▶";
-            if (!v.empty()) text(v, x, ty, in, fs, sel ? 0xF2D27A : 0x9FB6CC, 2);
-            if (sel) {                              // where its left arrow is
-                ComPtr<IDWriteTextFormat> f;
-                ComPtr<IDWriteTextLayout> l;
-                DWRITE_TEXT_METRICS m{};
-                g_write->CreateTextFormat(ui_font(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, fs, ui_locale(), &f);
-                if (!v.empty() && SUCCEEDED(g_write->CreateTextLayout(v.c_str(), (UINT32)v.size(), f.Get(), 9999, 99, &l))) l->GetMetrics(&m);
-                g_back_r = x + in - m.width + fs * 1.8f; g_back_l = v.empty() ? g_back_r : g_back_r - fs * 3;
-            }
-        } else if (r >= ACT_COUNT) {
-            text(r == ACT_COUNT ? T(L"恢復預設按鍵") : T(L"返回"), x, ty, in, fs, c);
-        } else {
-            text(T(kActionName[r]), x, ty, in, fs, c);
-            for (int k = 0; k < 4; ++k) {
-                bool cell = sel && k == g_col;
-                std::wstring v = k >= 2 ? pad_name(g_conf.pad[r][k & 1]) : key_name(g_conf.key[r][k & 1]);
-                if (cell && g_capture) v = T(L"請按下按鍵…");
-                text(v, g_panel.left + pw * (.28f + .18f * k), ty, pw * .17f, fs * .95f, cell ? 0xF2D27A : 0xC2CEDA, 1);
-            }
+        text(g_page == P_MAIN ? T(kMainName[r]) : g_page == P_TUNE ? tune_name(r) : unit_name(r), x, ty, in, fs, c);
+        std::wstring v = g_page == P_MAIN ? main_value(r) : g_page == P_TUNE ? tune_value(r) : unit_value(r);
+        if (sel && !v.empty() && !(g_page == P_MAIN && r == M_QLOAD)) v = L"◀  " + v + L"  ▶";
+        if (!v.empty()) text(v, x, ty, in, fs, sel ? 0xF2D27A : 0x9FB6CC, 2);
+        if (sel) {                                  // where its left arrow is
+            ComPtr<IDWriteTextFormat> f;
+            ComPtr<IDWriteTextLayout> l;
+            DWRITE_TEXT_METRICS m{};
+            g_write->CreateTextFormat(ui_font(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, fs, ui_locale(), &f);
+            if (!v.empty() && SUCCEEDED(g_write->CreateTextLayout(v.c_str(), (UINT32)v.size(), f.Get(), 9999, 99, &l))) l->GetMetrics(&m);
+            g_back_r = x + in - m.width + fs * 1.8f; g_back_l = v.empty() ? g_back_r : g_back_r - fs * 3;
         }
     }
-    std::wstring foot = g_page == P_MAIN ? g_status : g_page == P_TUNE ? tune_foot(g_row) : g_page == P_UNIT ? std::wstring(T(L"改的是目前進度，存檔後才會寫進存檔")) : g_capture ? (g_col >= 2 ? T(L"按下手把上要使用的按鍵（Esc 取消）") : T(L"按下鍵盤上要使用的按鍵（Esc 取消）"))
-                                                                : T(L"Enter／A 變更　Delete／X 清除　Esc／B 返回");
+    std::wstring foot = g_page == P_MAIN ? g_status : g_page == P_TUNE ? tune_foot(g_row) : std::wstring(T(L"改的是目前進度，存檔後才會寫進存檔"));
     text(foot, x, g_panel.bottom - rh * 1.05f, in, fs * .8f, 0x8AA0B6);
     note();
 }
 
 // ---- the menu bar ------------------------------------------------------------------------------------------
 // Everything a mouse can reach at the top of the window, with the keys that do the same beside it.
-enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE, ID_BLOOD, ID_UI_CHINESE, ID_UI_JAPANESE,
+enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE, ID_BLOOD, ID_UI_CHINESE, ID_UI_JAPANESE, ID_GUIDE,
        ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000, ID_ENEMY = 9000, ID_SKILL = 10000 };
+static const PadConf* g_pad_used = &g_conf.xbox;     // the kind of controller whose names the menus and notes give
+static std::vector<PadConf*> g_pads_here;       // the kinds that are connected
 static std::wstring keys_of(int action) {
     std::wstring s;
     for (int k : g_conf.key[action]) if (k) s += (s.empty() ? L"" : L"、") + key_name(k);
-    for (int c : g_conf.pad[action]) if (c >= 0) s += (s.empty() ? T(L"手把 ") : T(L"　手把 ")) + std::wstring(pad_name(c));
+    for (int c : g_pad_used->bind[action]) if (c >= 0) s += (s.empty() ? T(L"手把 ") : T(L"　手把 ")) + pad_name(g_pad_used->type, c);
     return s.empty() ? s : L"\t" + s;
+}
+static std::wstring pads_said() {
+    std::wstring s;
+    for (auto* c : g_pads_here) s += (s.empty() ? L"" : L"、") + pad_title(*c);
+    return s.empty() ? T(L"未連接") : s;
+}
+static void guide_open() {                      // the guided setup, straight from the game
+    PadConf* c = g_new_pad && std::find(g_pads_here.begin(), g_pads_here.end(), g_new_pad) != g_pads_here.end() ? g_new_pad
+               : std::find(g_pads_here.begin(), g_pads_here.end(), g_pad_used) != g_pads_here.end() ? const_cast<PadConf*>(g_pad_used) : g_pads_here.empty() ? nullptr : g_pads_here[0];
+    if (!c) return;
+    menu_set(true);
+    g_page = P_KEYS;
+    keys_open(c);
 }
 static void bar_fill(HMENU m, int which) {
     while (DeleteMenu(m, 0, MF_BYPOSITION)) {}
@@ -576,16 +565,16 @@ static void bar_fill(HMENU m, int which) {
         }
         break;
     case 4:
-        add(ID_KEYS, T(L"按鍵設定…（鍵盤與 Xbox 手把）"));
-        add(ID_KEYS_DEFAULT, T(L"恢復預設按鍵"));
+        add(ID_KEYS, T(L"按鍵設定…（鍵盤與手把）"));
+        add(g_pads_here.empty() ? ID_NONE : ID_GUIDE, T(L"依序設定手把的每個按鍵…"));
+        add(ID_KEYS_DEFAULT, T(L"恢復預設按鍵（鍵盤與所有手把）"));
         line();
         for (int v = 10; v <= 60; v += 10) {
             swprintf(s, 128, T(L"搖桿推超過 %d%% 才動"), v);
             add(ID_DEAD + v, s, (g_conf.deadzone + 5) / 10 * 10 == v, true);
         }
         line();
-        swprintf(s, 128, input_pad_count() ? T(L"Xbox 手把：已連接 %d 支") : T(L"Xbox 手把：未連接"), input_pad_count());
-        add(ID_NONE, s);
+        add(ID_NONE, T(L"手把：") + pads_said());
         for (int a = 0; a <= ACT_START; ++a) add(ID_NONE, T(kActionName[a]) + keys_of(a));
         break;
     case 5:
@@ -698,15 +687,19 @@ static void bar_command(int id) {
     case ID_FACES: g_sf3_faces = g_conf.faces ^= 1; osd(T(L"之後讀取的頭像會用") + std::wstring(g_conf.faces ? T(L"特典重繪版") : T(L"原版"))); break;
     case ID_SMOOTH_CPU: g_conf.smooth ^= 1; osd(g_conf.smooth ? T(L"減少停頓：開") : T(L"減少停頓：關")); break;
     case ID_WATER: g_conf.water ^= 1; osd(g_conf.water ? T(L"水面修正：開") : T(L"水面修正：關")); break;
-    case ID_KEYS: menu_set(true); g_page = P_KEYS; g_row = g_col = 0; g_capture = false; break;
-    case ID_TUNE: menu_set(true); g_page = P_TUNE; g_row = 0; g_capture = false; break;
+    case ID_KEYS: menu_set(true); g_page = P_KEYS; keys_open(); break;
+    case ID_GUIDE: guide_open(); break;
+    case ID_TUNE: menu_set(true); g_page = P_TUNE; g_row = 0; break;
     case ID_PARTY: party_open(!g_menu_open); break;
     case ID_KEEP: tune_change(T_KEEP, 1, 0); break;
     case ID_GROWTH: tune_change(T_GROWTH, 1, 0); break;
     case ID_FIX: tune_change(T_FIX, 1, 0); break;
     case ID_BLOOD: tune_change(T_BLOOD, 1, 0); break;
     case ID_BACKUPS: tune_change(T_BACKUPS, 1, 0); break;
-    case ID_KEYS_DEFAULT: g_conf.default_keys(); osd(T(L"已恢復預設按鍵")); break;
+    case ID_KEYS_DEFAULT:
+        g_conf.default_keys(); g_conf.xbox.defaults();
+        config_pads_default();
+        osd(T(L"已恢復預設按鍵")); break;
     }
     if (!g_menu_open) config_save();
 }
@@ -798,17 +791,21 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_INITMENUPOPUP: for (int i = 0; g_bar && i < kBars; ++i) if (GetSubMenu(g_bar, i) == (HMENU)a) bar_fill((HMENU)a, i); return 0;
     case WM_ENTERMENULOOP: input_clear(); g_bar_open = true; ++g_host_paused; return 0;     // the game waits while it is open
     case WM_EXITMENULOOP: g_bar_open = false; --g_host_paused; g_mask = 0xFFFFFFFFu; return 0;
-    case WM_LBUTTONDOWN: g_repeats = 0; if (g_menu_open) menu_click((float)GET_X_LPARAM(b), (float)GET_Y_LPARAM(b)); return 0;
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
+        g_repeats = 0;
+        if (g_menu_open && g_page == P_KEYS) { bool leave; keys_mouse((float)GET_X_LPARAM(b), (float)GET_Y_LPARAM(b), m == WM_RBUTTONDOWN, leave); if (leave) keys_leave(); }
+        else if (g_menu_open && m == WM_LBUTTONDOWN) menu_click((float)GET_X_LPARAM(b), (float)GET_Y_LPARAM(b));
+        return 0;
+    case WM_DEVICECHANGE: input_look(); break;
     case WM_SYSKEYDOWN: if (a == VK_RETURN) { set_fullscreen(!g_conf.fullscreen); return 0; } break;
     case WM_SYSCHAR: return 0;
     case WM_SETCURSOR: if (LOWORD(b) == HTCLIENT && g_conf.fullscreen && !g_menu_open) { SetCursor(nullptr); return TRUE; } break;
     case WM_KEYUP: input_key((int)a, false); return 0;
     case WM_KEYDOWN: {
         int vk = (int)a;
-        if (g_capture) {
-            if (vk != VK_ESCAPE && g_col < 2) config_bind(false, g_row, g_col & 1, vk);
-            if (vk == VK_ESCAPE || g_col < 2) g_capture = false;
-            return 0;
+        if (g_menu_open && g_page == P_KEYS) {
+            if (keys_busy() && b >> 30 & 1) return 0;
+            if (keys_key(vk)) return 0;
         }
         if (g_menu_open) {
             g_repeats = b >> 30 & 1 ? g_repeats + 1 : 0;
@@ -821,7 +818,7 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
             case VK_ESCAPE: if (!(b >> 30 & 1)) menu_nav(N_BACK); return 0;     // not also the action that opens the menu
             case VK_DELETE: menu_nav(N_CLEAR); break;
             }
-        }
+        } else if (vk == VK_F3 && !(b >> 30 & 1) && std::none_of(&g_conf.key[0][0], &g_conf.key[0][0] + ACT_COUNT * kBinds, [](int k) { return k == VK_F3; })) guide_open();
         if (!(b >> 30 & 1)) input_key(vk, true);        // not the repeats of a key that is held
         return 0;
     }
@@ -829,41 +826,51 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     return DefWindowProcW(w, m, a, b);
 }
 
+// Says it when a controller comes or goes; of one nobody knows, once, how to set it up.
+static void pads_changed(const std::vector<PadNow>& pads) {
+    std::vector<PadConf*> now;
+    for (auto& p : pads) if (std::find(now.begin(), now.end(), p.conf) == now.end()) now.push_back(p.conf);
+    if (now == g_pads_here) return;
+    for (PadConf* c : now) {
+        if (std::find(g_pads_here.begin(), g_pads_here.end(), c) != g_pads_here.end()) continue;
+        if (g_pads_here.empty()) g_pad_used = c;
+        if (c->type == PT_XBOX) continue;                       // as it always was
+        const bool first = c->type == PT_OTHER && !c->keep;
+        const int m = c->bind[ACT_MENU][0] >= 0 ? c->bind[ACT_MENU][0] : c->bind[ACT_MENU][1];
+        if (first) g_new_pad = c;
+        osd(pad_title(*c) + (first ? T(L"：可以用了。按鍵不對請按 F3 依序設定") : m >= 0 ? T(L"　選單：") + pad_name(c->type, m) : T(L"：已連接")));
+        g_osd_until += first ? 6500 : 2000;
+        if (first) { c->keep = true; if (!g_menu_open) config_save(); }
+    }
+    for (PadConf* c : g_pads_here) if (c->type != PT_XBOX && std::find(now.begin(), now.end(), c) == now.end()) osd(pad_title(*c) + T(L"：已拔除"));
+    g_pads_here = now;
+}
+
 // The menu by controller, and the actions that are the window's. Its own fixed keys, so that no binding locks anyone out.
 static void poll_actions() {
-    static uint32_t was, was_pad;
+    static uint32_t was, was_nav;
     static ULONGLONG repeat;
-    uint32_t pads = input_pads(), a = input_actions(), edge = a & ~was, pe = pads & ~was_pad;
+    const std::vector<PadNow> pads = input_pads();
+    uint32_t a = input_actions(pads), nav = 0, edge = a & ~was;
     bool open = g_menu_open;
     was = a;
-    if (party_window()) { was_pad = pads; return; }
-    auto bit = [](int c) { return 1u << c; };
-    if (g_capture) {
-        g_capture_held &= pads;
-        uint32_t now = pads & ~g_capture_held;
-        if (g_col >= 2 && now) {
-            for (int c = 0; c < PAD_COUNT; ++c) if (now >> c & 1) { config_bind(true, g_row, g_col & 1, c); break; }
-            g_capture = false;
-        }
-        was_pad = pads;
-        return;
-    }
+    const PadConf* by = nullptr;
+    for (auto& p : pads) { const uint32_t n = pad_nav(*p.conf, p.bits); nav |= n; if (n || !by) by = p.conf; if (p.bits) { g_pad_used = p.conf; if (g_new_pad != p.conf) g_new_pad = nullptr; } }
+    pads_changed(pads);
+    uint32_t pe = nav & ~was_nav;
+    if (party_window()) { was_nav = nav; return; }
+    if (open && g_page == P_KEYS && keys_pads(pads)) { was_nav = nav; return; }
     if (open) {
-        static const struct { uint32_t bits; int nav; } dirs[] = {{1u << PAD_UP | 1u << PAD_LS_UP, N_UP}, {1u << PAD_DOWN | 1u << PAD_LS_DOWN, N_DOWN},
-                                                                  {1u << PAD_LEFT | 1u << PAD_LS_LEFT, N_LEFT}, {1u << PAD_RIGHT | 1u << PAD_LS_RIGHT, N_RIGHT}};
         ULONGLONG t = GetTickCount64();
-        for (auto& d : dirs) {
-            if (pe & d.bits) { g_repeats = 0; menu_nav(d.nav); repeat = t + 400; }
-            else if ((pads & d.bits) && t >= repeat) { ++g_repeats; menu_nav(d.nav); repeat = t + 90; }
+        for (int d = N_UP; d <= N_RIGHT; ++d) {
+            if (pe >> d & 1) { g_repeats = 0; menu_nav(d, by); repeat = t + 400; }
+            else if ((nav >> d & 1) && t >= repeat) { ++g_repeats; menu_nav(d, by); repeat = t + 90; }
         }
-        if (pe & (bit(PAD_A) | bit(PAD_B) | bit(PAD_X))) g_repeats = 0;
         g_by_pad = true;
-        if (pe & bit(PAD_A)) menu_nav(N_OK);
-        else if (pe & bit(PAD_B)) menu_nav(N_BACK);
-        else if (pe & bit(PAD_X)) menu_nav(N_CLEAR);
+        for (int n = N_OK; n <= N_NEXT; ++n) if ((pe >> n & 1) && (n < N_PREV || g_page == P_KEYS)) { g_repeats = 0; menu_nav(n, by); break; }
         g_by_pad = false;
     }
-    was_pad = pads;
+    was_nav = nav;
     if ((edge >> ACT_MENU & 1) && open == g_menu_open) {
         menu_set(!open);
     }
@@ -894,7 +901,7 @@ static bool window_open() {
     if (!d3d_open()) return false;
     ShowWindow(g_wnd, SW_SHOW);
     if (full) set_fullscreen(true);
-    osd(T(L"選單：") + key_name(g_conf.key[ACT_MENU][0]) + T(L" 或手把 ") + pad_name(g_conf.pad[ACT_MENU][0]));
+    osd(T(L"選單：") + key_name(g_conf.key[ACT_MENU][0]) + T(L" 或手把 ") + pad_name(PT_XBOX, g_conf.xbox.bind[ACT_MENU][0]));
     g_osd_until += 2500;
     return true;
 }
@@ -904,6 +911,7 @@ static void window_thread() {
     if (!window_open()) { g_failed = true; g_ready = true; return; }
     std::fprintf(stderr, "window: Direct3D 11 on %s\n", g_gpu_name.c_str());
     g_ready = true;
+    pads_open();
     Frame f;
     VideoState st;
     ULONGLONG status_at = 0;
@@ -916,8 +924,7 @@ static void window_thread() {
             status_at = GetTickCount64() + 1000;
             wchar_t s[300], gpu[200];
             MultiByteToWideChar(CP_UTF8, 0, g_gpu_name.c_str(), -1, gpu, 200);
-            int n = input_pad_count();
-            if (n) swprintf(s, 300, T(L"%ls　Xbox 手把：%d 支"), gpu, n); else swprintf(s, 300, T(L"%ls　Xbox 手把：未連接"), gpu);
+            swprintf(s, 300, T(L"%ls　手把：%ls"), gpu, pads_said().c_str());
             g_status = s;
         }
         bool fresh = false;
@@ -1051,10 +1058,14 @@ uint16_t host_pad(int slot) {
     if (slot || g_cfg.headless) return 0;
     if (g_menu_open) { input_taken(); return 0; }
     // Faster than the Saturn a key may be down and up again before the game looks; at its own speed it is asked as it always was
-    uint32_t a = input_actions(g_speed > 100), m = g_mask & a;
+    uint32_t a = input_actions(input_pads(), g_speed > 100), m = g_mask & a;
     input_taken();
     g_mask = m;
-    return saturn_buttons(a & ~m);
+    static const bool test = std::getenv("SF3_TEST_PADS");  // tests/pads.py reads what arrives here
+    static uint16_t said;
+    const uint16_t v = saturn_buttons(a & ~m);
+    if (test && v != said) { std::fprintf(stderr, "test: pad %04X\n", said = v); std::fflush(stderr); }
+    return v;
 }
 bool host_pad_connected(int slot) { return slot == 0; }
 
