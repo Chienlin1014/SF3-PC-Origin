@@ -1,5 +1,6 @@
 """Reads a disc image, BIN/CUE with one file or one a track, 2352 or 2048 bytes a sector."""
 import os, re, struct
+from say import say
 
 
 class DiscError(Exception):
@@ -24,15 +25,15 @@ class Disc:
             m = re.match(r'\s*TRACK\s+0*1\s+(\S+)', l)
             if m: mode = m[1]; break
         if not name or mode not in ('MODE1/2352', 'MODE1/2048'):
-            raise DiscError('這不是可以使用的 CUE 檔（第一軌必須是 MODE1 資料軌）')
+            raise DiscError(say('這不是可以使用的 CUE 檔（第一軌必須是 MODE1 資料軌）', 'この CUE ファイルは使えません（トラック1が MODE1 のデータである必要があります）'))
         path = os.path.join(os.path.dirname(cue), name)
         if not os.path.exists(path):          # a CUE in another encoding: the BIN of the same name
             path = next((p for p in (os.path.splitext(cue)[0] + e for e in ('.bin', '.BIN', '.img')) if os.path.exists(p)), None)
-            if not path: raise DiscError('找不到 CUE 檔指定的 BIN 檔')
+            if not path: raise DiscError(say('找不到 CUE 檔指定的 BIN 檔', 'CUE ファイルに書かれている BIN ファイルが見つかりません'))
         self.size, self.skip = (2352, 16) if mode.endswith('2352') else (2048, 0)
         self.f = open(path, 'rb')
         pvd = self.sec(16)
-        if pvd[1:6] != b'CD001': raise DiscError('映像檔裡沒有光碟檔案系統')
+        if pvd[1:6] != b'CD001': raise DiscError(say('映像檔裡沒有光碟檔案系統', 'イメージにディスクのファイルシステムがありません'))
         self.files = {}
         self.walk(*struct.unpack_from('<I4xI', pvd, 158), '/')
 

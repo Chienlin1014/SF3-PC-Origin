@@ -55,7 +55,7 @@ def main(game, *targets):
         o = '%s/obj/%s/%s.obj' % (out, where, os.path.splitext(os.path.basename(f))[0])
         n.append('build %s: %s %s%s\n  flags = %s %s' % (o, rule, f, ' | runtime/include/saturn/sh2.h' if rule == 'gen' else ' || ' + ' '.join(shaders), common, flags))
         objs.append(o)
-    cpp = '/Iruntime/gpu /Iruntime/core /std:c++20 /O2 /EHsc /W1 /wd4244 /wd4267 /wd4305'
+    cpp = '/Iruntime/gpu /Iruntime/core /Iruntime/host /std:c++20 /O2 /EHsc /W1 /wd4244 /wd4267 /wd4305'
     if game == 'native':                         # the player's program: what was converted is read from a file
         cpp += ' /DSF3_NATIVE'
         for f in sorted(glob.glob('runtime/native/*.cpp')): add('cc', f.replace('\\', '/'), cpp + ' /Iruntime/host', 'core')

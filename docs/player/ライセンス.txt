@@ -1,0 +1,23 @@
+ライセンスと出典
+================
+
+・このプログラムに「シャイニング・フォースIII」のプログラム、画像、音楽、映像は含まれていません。
+  ゲームの著作権はセガに帰属します。本プロジェクトは非公式のもので、セガとは関係ありません。
+  変換でできたファイル（games フォルダーの .sf3、.faces、.blood と discs フォルダー）には
+  ゲームの内容が含まれます。配布しないでください。
+・本プロジェクトで書いたプログラムは MIT ライセンスで公開しています（licenses\SF3-PC-Origin.txt）。
+  次のものはその対象ではなく、それぞれのライセンスに従います。
+・セガサターンのハードウェアを再現する部分と、実行部分の一部は saturn-recomp（MIT）を改変したものです
+ （licenses\saturn-recomp.txt）。
+・ハードウェア再現の不具合を直す際に、sfiii-native（MIT）で公開されている修正を参考にしました
+ （licenses\sfiii-native.txt）。
+  https://github.com/mattkuhnQAAI/sfiii-native
+・音源チップの計算の一部は MAME の SCSP（BSD 3-Clause、ElSemi、R. Belmont）によります
+ （licenses\saturn-recomp-third-party.txt）。
+・サウンド用プロセッサーには Musashi（MIT、licenses\musashi.txt）を使用しています。
+  その浮動小数点演算は SoftFloat です（licenses\softfloat.txt）。
+・ドット文字は Fusion Pixel Font（SIL Open Font License 1.1、lang\font12-OFL.txt）です。
+  収録元の Ark Pixel、Cubic 11、Galmuri のライセンスは licenses フォルダーにあります。
+・変換プログラムには Python（PSF License、converter\python\LICENSE.txt）を同梱しています。
+・中国語（繁体字）の訳文は陳志東氏の中国語化を元に、2026 年に日本語の原文と照らして改訂したものです。
+  元の訳の権利は訳者に帰属し、上記のどのライセンスの対象でもありません。商用利用はご遠慮ください。

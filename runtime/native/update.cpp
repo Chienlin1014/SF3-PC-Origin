@@ -6,6 +6,7 @@
 #include "update.h"
 #include "config.h"
 #include "version.h"
+#include "ui.h"
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <shellapi.h>
@@ -116,9 +117,14 @@ bool for_us(const std::string& body, const char* mark) {
 std::wstring notes_of(std::string t) {                  // the part about what is new, as plain text
     t.erase(std::remove(t.begin(), t.end(), '\r'), t.end());
     for (size_t i; (i = t.find("<!--")) != std::string::npos;) { size_t e = t.find("-->", i); t.erase(i, e == std::string::npos ? e : e + 3 - i); }
-    const std::string word = reinterpret_cast<const char*>(u8"更新內容"), old = reinterpret_cast<const char*>(u8"從舊版更新");
-    size_t a = t.find("## ");
-    while (a != std::string::npos && t.substr(a, t.find('\n', a) - a).find(word) == std::string::npos) a = t.find("\n## ", a + 1) == std::string::npos ? std::string::npos : t.find("\n## ", a + 1) + 1;
+    const std::string old = reinterpret_cast<const char*>(g_ui ? u8"旧バージョンからの更新" : u8"從舊版更新");
+    auto part = [&](const char8_t* w) {                 // its heading says so in one language or the other
+        size_t a = t.find("## ");
+        while (a != std::string::npos && t.substr(a, t.find('\n', a) - a).find(reinterpret_cast<const char*>(w)) == std::string::npos) a = t.find("\n## ", a + 1) == std::string::npos ? std::string::npos : t.find("\n## ", a + 1) + 1;
+        return a;
+    };
+    size_t a = g_ui ? part(u8"更新内容") : std::string::npos;
+    if (a == std::string::npos) a = part(u8"更新內容");
     if (a != std::string::npos) { a = t.find('\n', a); a = a == std::string::npos ? t.size() : a + 1; t = t.substr(a, t.find("\n## ", a) - a); }
     std::string o, l;
     for (size_t i = 0; i <= t.size(); ++i) {
@@ -233,17 +239,17 @@ bool update_do(const UpdateWork& work, std::wstring& error) {
     const fs::path d = here(), u = d / "update", zip = u / "release.zip";
     std::error_code ec;
     struct Lock { HANDLE h = CreateMutexW(nullptr, TRUE, kMutex); bool ours = GetLastError() != ERROR_ALREADY_EXISTS; ~Lock() { if (h) CloseHandle(h); } } lock;
-    if (!lock.ours) { error = L"另一個視窗正在更新"; return false; }
-    if (FindWindowW(L"SF3-PC-Origin", nullptr)) { error = L"請先關閉正在進行的遊戲，再更新"; return false; }
-    if (fs::exists(u / "swapping", ec)) { error = L"上次的更新沒有還原完成，請重新解壓縮完整的檔案（保留 saves 資料夾與 settings.ini）"; return false; }
+    if (!lock.ours) { error = T(L"另一個視窗正在更新"); return false; }
+    if (FindWindowW(L"SF3-PC-Origin", nullptr)) { error = T(L"請先關閉正在進行的遊戲，再更新"); return false; }
+    if (fs::exists(u / "swapping", ec)) { error = T(L"上次的更新沒有還原完成，請重新解壓縮完整的檔案（保留 saves 資料夾與 settings.ini）"); return false; }
     struct Tidy { fs::path u; ~Tidy() { std::error_code ec; fs::remove(u / "release.zip", ec); if (!fs::exists(u / "swapping", ec)) fs::remove_all(u / "new", ec); } } tidy{u};
     fs::remove_all(u / "new", ec);
     fs::create_directories(u / "new", ec);
-    if (const auto room = fs::space(d, ec); !ec && room.available < r.size + (100u << 20)) { error = L"硬碟空間不足，更新約需要 100 MB"; return false; }
+    if (const auto room = fs::space(d, ec); !ec && room.available < r.size + (100u << 20)) { error = T(L"硬碟空間不足，更新約需要 100 MB"); return false; }
 
-    work.say(0, (L"正在下載 v" + wide(r.version) + L" …").c_str());
+    work.say(0, (T(L"正在下載 v") + wide(r.version) + L" …").c_str());
     FILE* f = _wfopen(zip.c_str(), L"wb");
-    if (!f) { error = L"無法在程式資料夾裡建立檔案，請把整個資料夾放在可以寫入的位置"; return false; }
+    if (!f) { error = T(L"無法在程式資料夾裡建立檔案，請把整個資料夾放在可以寫入的位置"); return false; }
     Sha sha;
     uint64_t got = 0;
     bool written = true;
@@ -256,11 +262,11 @@ bool update_do(const UpdateWork& work, std::wstring& error) {
     });
     written = !std::fclose(f) && written;
     if (work.cancelled()) return false;
-    if (!written) { error = L"寫入檔案失敗，請確認硬碟空間"; return false; }
-    if (!ok || got != r.size) { error = L"下載沒有完成，請確認網路後再試一次"; return false; }
-    if (_stricmp(sha.end().c_str(), r.sha256.c_str())) { error = L"下載的檔案與發布的不一致，沒有更新"; return false; }
+    if (!written) { error = T(L"寫入檔案失敗，請確認硬碟空間"); return false; }
+    if (!ok || got != r.size) { error = T(L"下載沒有完成，請確認網路後再試一次"); return false; }
+    if (_stricmp(sha.end().c_str(), r.sha256.c_str())) { error = T(L"下載的檔案與發布的不一致，沒有更新"); return false; }
 
-    work.say(80, L"正在解開更新檔…");
+    work.say(80, T(L"正在解開更新檔…"));
     const std::string root = exe_dir();
     if (!work.python("\"" + root + "converter/update.py\" \"" + root + "update/release.zip\" \"" + root + "update/new\"", error)) return false;
     if (work.cancelled()) return false;
@@ -275,23 +281,23 @@ bool update_do(const UpdateWork& work, std::wstring& error) {
         if (had && same(e.path(), d / to)) continue;
         all.push_back({n, {had, to}});
     }
-    if (ec) { error = L"無法讀取解開的更新檔"; return false; }
+    if (ec) { error = T(L"無法讀取解開的更新檔"); return false; }
     auto exe = std::find_if(all.begin(), all.end(), [](auto& x) { return x.first == fs::path(kExe); });
-    if (exe == all.end()) { error = L"更新檔裡沒有新的程式"; return false; }
+    if (exe == all.end()) { error = T(L"更新檔裡沒有新的程式"); return false; }
     std::rotate(exe, exe + 1, all.end());
-    if (mine != fs::path(kExe)) { if (!move(u / "new" / kExe, u / "new" / mine)) { error = L"無法更換檔案，沒有更新"; return false; } all.back().first = mine; }     // the player's own name for it
+    if (mine != fs::path(kExe)) { if (!move(u / "new" / kExe, u / "new" / mine)) { error = T(L"無法更換檔案，沒有更新"); return false; } all.back().first = mine; }     // the player's own name for it
     std::vector<Step> steps;
     std::string text = r.version + "\n";
     for (auto& x : all) { steps.push_back(x.second); text += (x.second.had ? "R " : "N ") + narrow(x.second.name.wstring()) + "\n"; }
     fs::remove_all(u / "old", ec);
-    if (fs::exists(u / "old", ec)) { error = L"無法清除上次更新留下的舊檔，請確認 update 資料夾裡的檔案沒有被開啟"; return false; }   // or they would be put back as the present ones
+    if (fs::exists(u / "old", ec)) { error = T(L"無法清除上次更新留下的舊檔，請確認 update 資料夾裡的檔案沒有被開啟"); return false; }   // or they would be put back as the present ones
     f = _wfopen((u / "swapping.new").c_str(), L"wb");
     bool put = f && std::fwrite(text.data(), 1, text.size(), f) == text.size() && !std::fflush(f) && !_commit(_fileno(f));
     if (f) put = !std::fclose(f) && put;
-    if (!put || !move(u / "swapping.new", u / "swapping")) { error = L"寫入檔案失敗，請確認硬碟空間"; return false; }
+    if (!put || !move(u / "swapping.new", u / "swapping")) { error = T(L"寫入檔案失敗，請確認硬碟空間"); return false; }
 
     g_update_swapping = true;
-    work.say(98, L"正在更換檔案…");
+    work.say(98, T(L"正在更換檔案…"));
     bool in = true;
     const char* stop = test_place().empty() ? nullptr : std::getenv("SF3_UPDATE_STOP");     // for tests: cut off after so many files
     int left = stop ? std::atoi(stop) : -1;
@@ -299,31 +305,31 @@ bool update_do(const UpdateWork& work, std::wstring& error) {
         if (left-- == 0) TerminateProcess(GetCurrentProcess(), 9);
         if (!(in = (!x.second.had || move(d / x.second.name, u / "old" / x.second.name)) && move(u / "new" / x.first, d / x.second.name))) break;
     }
-    if (!in) error = L"無法更換檔案";
+    if (!in) error = T(L"無法更換檔案");
     else {
-        work.say(99, L"正在啟動新版…");
+        work.say(99, T(L"正在啟動新版…"));
         const std::wstring name = L"SF3-PC-OriginUpdated" + std::to_wstring(GetCurrentProcessId());
         HANDLE event = CreateEventW(nullptr, TRUE, FALSE, name.c_str());
         in = event && start_new(event, name);
         if (event) CloseHandle(event);
         if (in) { fs::remove(u / "swapping", ec); g_update_swapping = false; return true; }
-        error = L"新版無法啟動";
+        error = T(L"新版無法啟動");
     }
-    error += take_back(steps) ? L"，已還原成原本的版本" : L"，而且沒有完全還原。請重新解壓縮完整的檔案（保留 saves 資料夾與 settings.ini）";
+    error += take_back(steps) ? T(L"，已還原成原本的版本") : T(L"，而且沒有完全還原。請重新解壓縮完整的檔案（保留 saves 資料夾與 settings.ini）");
     g_update_swapping = false;
     return false;
 }
 
 static std::wstring g_event;
 std::wstring update_begin() {
-    if (const wchar_t* e = _wgetenv(L"SF3_UPDATED")) { g_event = e; SetEnvironmentVariableW(L"SF3_UPDATED", nullptr); _wputenv(L"SF3_UPDATED="); return L"已更新到 v" + wide(SF3_VERSION); }
+    if (const wchar_t* e = _wgetenv(L"SF3_UPDATED")) { g_event = e; SetEnvironmentVariableW(L"SF3_UPDATED", nullptr); _wputenv(L"SF3_UPDATED="); return T(L"已更新到 v") + wide(SF3_VERSION); }
     if (HANDLE h = OpenMutexW(SYNCHRONIZE, FALSE, kMutex)) { CloseHandle(h); return L""; }     // another one is at it
     std::string version;
     std::vector<Step> steps;
     if (!read_steps(version, steps)) return L"";
     std::error_code ec;
-    if (version == SF3_VERSION) { fs::remove(here() / "update" / "swapping", ec); return L"已更新到 v" + wide(SF3_VERSION); }    // the program moves last: all is in place
-    return take_back(steps) ? L"上次的更新中斷了，已還原成原本的版本" : L"上次的更新中斷了，而且沒有完全還原，請重新解壓縮完整的檔案（保留 saves 資料夾與 settings.ini）";
+    if (version == SF3_VERSION) { fs::remove(here() / "update" / "swapping", ec); return T(L"已更新到 v") + wide(SF3_VERSION); }    // the program moves last: all is in place
+    return take_back(steps) ? T(L"上次的更新中斷了，已還原成原本的版本") : T(L"上次的更新中斷了，而且沒有完全還原，請重新解壓縮完整的檔案（保留 saves 資料夾與 settings.ini）");
 }
 void update_started() {
     if (g_event.empty()) return;
@@ -370,20 +376,20 @@ HWND update_window() { return g_w; }
 void update_window_fill() {
     if (!g_w) return;
     const int s = g_update_state;
-    const std::wstring now = L"目前的版本是 v" + wide(SF3_VERSION);
-    std::wstring head = s == UPDATE_LOOKING ? L"正在檢查…" : s == UPDATE_NEWEST ? L"已經是最新版" : s == UPDATE_NEW ? L"有新版 v" + wide(g_release.version) : s == UPDATE_FAILED ? L"無法取得版本資訊" : L"尚未檢查";
+    const std::wstring now = T(L"目前的版本是 v") + wide(SF3_VERSION);
+    std::wstring head = s == UPDATE_LOOKING ? T(L"正在檢查…") : s == UPDATE_NEWEST ? T(L"已經是最新版") : s == UPDATE_NEW ? T(L"有新版 v") + wide(g_release.version) : s == UPDATE_FAILED ? T(L"無法取得版本資訊") : T(L"尚未檢查");
     std::wstring t;
     if (s == UPDATE_NEW) {
-        if (g_release.reconvert) t += L"【注意】更新後需要把每一片光碟重新轉換一次，映像檔請先準備好。\r\n";
-        if (g_release.quicksaves) t += L"【注意】更新後無法再讀取現在的即時存檔（F1），請先在遊戲裡正常存檔。\r\n";
+        if (g_release.reconvert) t += T(L"【注意】更新後需要把每一片光碟重新轉換一次，映像檔請先準備好。\r\n");
+        if (g_release.quicksaves) t += T(L"【注意】更新後無法再讀取現在的即時存檔（F1），請先在遊戲裡正常存檔。\r\n");
         if (!t.empty()) t += L"\r\n";
-        t += g_release.notes + L"\r\n" + now + L"。下載約 " + std::to_wstring((g_release.size + (1 << 20) - 1) >> 20) + L" MB，存檔、設定與轉換好的遊戲都會保留。";
-    } else t = now + (s == UPDATE_FAILED ? L"。\r\n請確認網路後再檢查一次，或開啟發布頁查看。" : L"。");
+        t += g_release.notes + L"\r\n" + now + T(L"。下載約 ") + std::to_wstring((g_release.size + (1 << 20) - 1) >> 20) + T(L" MB，存檔、設定與轉換好的遊戲都會保留。");
+    } else t = now + (s == UPDATE_FAILED ? T(L"。\r\n請確認網路後再檢查一次，或開啟發布頁查看。") : L"。");
     SetDlgItemTextW(g_w, U_HEAD, head.c_str()); SetDlgItemTextW(g_w, U_NOTES, t.c_str());
-    SetDlgItemTextW(g_w, U_DO, s == UPDATE_NEW ? L"立即更新" : L"再檢查一次");
+    SetDlgItemTextW(g_w, U_DO, s == UPDATE_NEW ? T(L"立即更新") : T(L"再檢查一次"));
     EnableWindow(GetDlgItem(g_w, U_DO), s != UPDATE_LOOKING);
     ShowWindow(GetDlgItem(g_w, U_SKIP), s == UPDATE_NEW ? SW_SHOW : SW_HIDE);
-    SetDlgItemTextW(g_w, IDCANCEL, s == UPDATE_NEW ? L"稍後" : L"關閉");
+    SetDlgItemTextW(g_w, IDCANCEL, s == UPDATE_NEW ? T(L"稍後") : T(L"關閉"));
     InvalidateRect(g_w, nullptr, TRUE);
 }
 void update_window_open(HWND owner, UINT go, UINT heard) {
@@ -399,8 +405,9 @@ void update_window_open(HWND owner, UINT go, UINT heard) {
         RegisterClassW(&c);
     }
     g_d = (int)GetDpiForWindow(owner);
-    if (!g_f) {
-        auto font = [](int size, int weight) { return CreateFontW(-S(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft JhengHei UI"); };
+    {
+        if (g_f) { DeleteObject(g_f); DeleteObject(g_b); }
+        auto font = [](int size, int weight) { return CreateFontW(-S(size), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, ui_font()); };
         g_f = font(14, 400); g_b = font(20, 700);
     }
     const int W = 580, H = 400;
@@ -409,7 +416,7 @@ void update_window_open(HWND owner, UINT go, UINT heard) {
     AdjustWindowRectExForDpi(&r, st, FALSE, 0, g_d);
     GetWindowRect(owner, &o);
     const int ww = r.right - r.left, wh = r.bottom - r.top;
-    g_w = CreateWindowW(L"SF3-PC-OriginUpdate", L"更新", st, (o.left + o.right - ww) / 2, (o.top + o.bottom - wh) / 2, ww, wh, owner, nullptr, in, nullptr);
+    g_w = CreateWindowW(L"SF3-PC-OriginUpdate", T(L"更新"), st, (o.left + o.right - ww) / 2, (o.top + o.bottom - wh) / 2, ww, wh, owner, nullptr, in, nullptr);
     auto make = [&](const wchar_t* cls, const wchar_t* s, DWORD style, int id, int x, int y, int w, int h, HFONT f, DWORD ex = 0) {
         HWND c = CreateWindowExW(ex, cls, s, WS_CHILD | WS_VISIBLE | style, S(x), S(y), S(w), S(h), g_w, (HMENU)(INT_PTR)id, in, nullptr);
         SendMessageW(c, WM_SETFONT, (WPARAM)f, FALSE);
@@ -417,11 +424,11 @@ void update_window_open(HWND owner, UINT go, UINT heard) {
     };
     make(L"STATIC", L"", 0, U_HEAD, 20, 16, W - 40, 30, g_b);
     make(L"EDIT", L"", ES_MULTILINE | ES_READONLY | WS_VSCROLL | WS_TABSTOP, U_NOTES, 20, 54, W - 40, 248, g_f, WS_EX_CLIENTEDGE);
-    make(L"BUTTON", L"開啟程式時自動檢查新版（只查版本，不傳送任何個人資料）", BS_AUTOCHECKBOX | WS_TABSTOP, U_AUTO, 20, 312, W - 40, 24, g_f);
-    make(L"BUTTON", L"開啟發布頁", WS_TABSTOP, U_PAGE, 20, 352, 110, 32, g_f);
-    make(L"BUTTON", L"這版不再提醒", WS_TABSTOP, U_SKIP, W - 372, 352, 126, 32, g_f);
-    make(L"BUTTON", L"稍後", WS_TABSTOP, IDCANCEL, W - 238, 352, 100, 32, g_f);
-    make(L"BUTTON", L"立即更新", WS_TABSTOP | BS_DEFPUSHBUTTON, U_DO, W - 130, 352, 110, 32, g_f);
+    make(L"BUTTON", T(L"開啟程式時自動檢查新版（只查版本，不傳送任何個人資料）"), BS_AUTOCHECKBOX | WS_TABSTOP, U_AUTO, 20, 312, W - 40, 24, g_f);
+    make(L"BUTTON", T(L"開啟發布頁"), WS_TABSTOP, U_PAGE, 20, 352, 110, 32, g_f);
+    make(L"BUTTON", T(L"這版不再提醒"), WS_TABSTOP, U_SKIP, W - 372, 352, 126, 32, g_f);
+    make(L"BUTTON", T(L"稍後"), WS_TABSTOP, IDCANCEL, W - 238, 352, 100, 32, g_f);
+    make(L"BUTTON", T(L"立即更新"), WS_TABSTOP | BS_DEFPUSHBUTTON, U_DO, W - 130, 352, 110, 32, g_f);
     CheckDlgButton(g_w, U_AUTO, g_conf.update_check ? BST_CHECKED : BST_UNCHECKED);
     update_window_fill();
     EnableWindow(owner, FALSE);

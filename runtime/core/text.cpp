@@ -9,6 +9,7 @@
 #include "text.h"
 #include "tune.h"
 #include "state.h"
+#include "ui.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -25,7 +26,7 @@ TextGlyph g_text_at[0x80000 / 8];
 using Codes = std::vector<uint16_t>;                            // ends with 0
 struct File { std::string name; uint32_t size, crc; std::unordered_map<uint32_t, Codes> own; };
 static std::unordered_map<uint32_t, Codes> g_common;
-static std::vector<Codes> g_own;                                // the talk that is ours and on no disc (blood.cpp): in Chinese whatever the language
+static std::vector<Codes> g_own;                                // the talk that is ours and on no disc (blood.cpp): in Chinese, then in Japanese
 static std::vector<File> g_files;
 static std::vector<uint16_t> g_chars;                           // code - 0x4000 -> UTF-16
 static std::vector<uint8_t> g_glyphs, g_strings;                // what the game reads at kLangGlyphs and kLangNames
@@ -33,7 +34,38 @@ static std::map<std::string, uint32_t> g_names;                 // a name as sav
 
 static const size_t kRows = g_sf3_scenario == 1 ? 13 : 12;
 
-static Codes parse(const std::string& s, std::unordered_map<uint16_t, uint16_t>& code) {
+// The discs' one-byte letters: katakana as in JIS X 0201, and hiragana at 0x86 to 0x9F and 0xE0 to 0xFD in the same order. A voice
+// mark is a letter of its own behind the one it belongs to.
+static const wchar_t kKana[] = L"。「」、・ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン゛゜";     // 0xA1 on
+static wchar_t kana_of(uint32_t c) {                            // 0: it is none
+    const bool hira = (c >= 0x86 && c <= 0x9F) || (c >= 0xE0 && c <= 0xFD);
+    if (hira) c = c < 0xA0 ? c + 0x20 : c - 0x20;
+    if (c < 0xA1 || c > 0xDF) return 0;
+    const wchar_t w = kKana[c - 0xA1];
+    return hira && w >= L'ァ' && w <= L'ヶ' ? (wchar_t)(w - 0x60) : w;
+}
+static wchar_t voiced(wchar_t w, uint32_t mark) {               // 0xDE or 0xDF behind it
+    const wchar_t k = w >= 0x3041 && w <= 0x3096 ? (wchar_t)(w + 0x60) : w;
+    if (k == L'ウ' && mark == 0xDE) return (wchar_t)(w + (L'ヴ' - L'ウ'));
+    if (k >= L'ハ' && k <= L'ホ' && (k - L'ハ') % 3 == 0) return (wchar_t)(w + (mark == 0xDE ? 1 : 2));
+    if (mark == 0xDE && ((k >= L'カ' && k <= L'チ' && (k - L'カ') % 2 == 0) || k == L'ツ' || k == L'テ' || k == L'ト')) return (wchar_t)(w + 1);
+    return 0;
+}
+static bool kana_codes(wchar_t w, Codes& out) {
+    static const auto all = [] {
+        std::unordered_map<wchar_t, Codes> m;
+        for (uint32_t c = 0x86; c <= 0xFD; ++c) if (const wchar_t k = kana_of(c); k && c != 0x90) {        // the long mark is there twice
+            m.emplace(k, Codes{(uint16_t)c});
+            for (uint32_t v : {0xDEu, 0xDFu}) if (const wchar_t x = voiced(k, v)) m.emplace(x, Codes{(uint16_t)c, (uint16_t)v});
+        }
+        return m;
+    }();
+    const auto it = all.find(w);
+    if (it == all.end()) return false;
+    out.insert(out.end(), it->second.begin(), it->second.end());
+    return true;
+}
+static Codes parse(const std::string& s, std::unordered_map<uint16_t, uint16_t>& code, bool japanese = false) {
     Codes out;
     for (size_t i = 0; i < s.size();) {
         uint8_t b = (uint8_t)s[i];
@@ -55,6 +87,7 @@ static Codes parse(const std::string& s, std::unordered_map<uint16_t, uint16_t>&
         for (++i; more && i < s.size(); --more, ++i) c = c << 6 | ((uint8_t)s[i] & 0x3F);
         if (c < 0x20 || c > 0xFFFF) continue;
         if (c < 0x7F) { out.push_back((uint16_t)c); continue; }                 // the disc's code for it is the same
+        if (japanese && kana_codes((wchar_t)c, out)) continue;                  // as the disc writes it
         auto it = code.find((uint16_t)c);
         if (it == code.end()) {
             if (g_chars.size() >= 0x3F00) continue;
@@ -148,7 +181,7 @@ bool lang_load(const std::string& dir, const std::string& game) {
         g_names[key] = kLangNames + (uint32_t)g_strings.size();
         for (uint16_t c : parse(line.substr(eq + 1), code)) { g_strings.push_back((uint8_t)(c >> 8)); g_strings.push_back((uint8_t)c); }
     }
-    if (g_sf3_scenario == 2) for (const char* t : kBloodTalk) g_own.push_back(parse(t, code));
+    if (g_sf3_scenario == 2) for (int l : {0, 1}) for (const char* t : kBloodTalk[l]) g_own.push_back(parse(t, code, l));
     // the characters: 12 rows of 16 dots, as the disc's own are (scenario 1 reads an empty one more)
     g_glyphs.assign(g_chars.size() * kRows * 2, 0);
     std::unordered_map<uint16_t, size_t> at;
@@ -172,15 +205,70 @@ uint32_t lang_io_read(uint32_t a, int size) {
 std::wstring lang_name(const std::string& kept) {
     std::wstring w;
     auto it = g_names.find(kept);
-    if (g_sf3_lang && it != g_names.end()) {
+    if (!g_ui && it != g_names.end()) {
         for (uint32_t a = it->second;; a += 2) {
             uint32_t c = lang_io_read(a, 2);
             if (!c) return w;
             w += (wchar_t)(c >= 0x4000 && c - 0x4000 < g_chars.size() ? g_chars[c - 0x4000] : c);
         }
     }
-    for (uint8_t b : kept) w += (wchar_t)(b >= 0xA1 && b <= 0xDF ? 0xFF61 + (b - 0xA1) : b);     // one-byte katakana
+    for (uint8_t b : kept) {
+        const wchar_t v = b >= 0xDE && b <= 0xDF && !w.empty() ? voiced(w.back(), b) : 0;
+        if (v) w.back() = v; else w += kana_of(b) ? kana_of(b) : (wchar_t)b;
+    }
     return w;
+}
+
+// The disc's own text, out of a file of an ordinary scene, which has all the names of things: a message is a bit stream, each byte coded by the one before
+// it. Kanji are numbered anew in every file, and are known by their dots.
+static const struct { uint32_t dots; uint16_t ch; } kKanji[] = {
+#include "kanji.inc"
+};
+bool cdrom_find(const char* path, uint32_t* fad, uint32_t* size);
+std::wstring disc_message(uint32_t msg) {
+    static const std::vector<uint8_t> file = [] {
+        static const char* const from[4] = {"/X5BTL101.BIN", "/X5BTL202.BIN", "/X5BTL305.BIN", "/X5BTL99.BIN"};
+        std::vector<uint8_t> f, raw(2352);
+        uint32_t at, size;
+        if (cdrom_find(from[g_sf3_scenario - 1], &at, &size))
+            for (uint32_t i = 0; i < (size + 2047) / 2048 && cdrom_read_disc(at + i, raw.data()); ++i) f.insert(f.end(), &raw[16], &raw[16] + 2048);
+        return f;
+    }();
+    const uint32_t kEnd = (uint32_t)file.size();
+    if (!kEnd) return L"";
+    auto b = [&](uint32_t a) -> uint32_t { return a < kEnd ? file[a] : 0; };
+    auto at = [&](uint32_t a) { return (b(a) << 24 | b(a + 1) << 16 | b(a + 2) << 8 | b(a + 3)) - 0x00200000u; };
+    const bool first = g_sf3_scenario == 1;
+    const uint32_t trees = at(first ? 12 : 24), banks = at(first ? 24 : 36), glyphs = first ? at(0) + 224 * 28 : at(12), bytes = first ? 28 : 24;
+    uint32_t p = at(banks + (msg >> 8) * 4);
+    for (uint32_t i = msg & 0xFF; i--; p += 1 + b(p)) if (p >= kEnd || !b(p)) return L"";
+    if (p >= kEnd || !b(p)) return L"";
+    uint32_t bit = ++p * 8, before = 0;
+    std::wstring w;
+    for (int n = 0; n < 512; ++n) {
+        uint32_t code = 0;
+        for (int half = 0; half < 2; ++half) {
+            uint32_t leaf = at(trees + before * 8), t = at(trees + before * 8 + 4) * 8;
+            auto next = [&](uint32_t& q) { const uint32_t v = b(q >> 3) >> (7 - (q & 7)) & 1; ++q; return v; };
+            // the tree in the order root, left, right; 1 is a leaf, whose bytes stand apart. To go right, the left one is passed over
+            for (int deep = 0; !next(t); ++deep) {
+                if (deep > 64 || t >= kEnd * 8) return L"";
+                if (next(bit)) for (int open = 1; open && t < kEnd * 8;) if (next(t)) { --open; ++leaf; } else ++open;
+            }
+            before = b(leaf);
+            code = code << 8 | before;
+        }
+        if (!code) return w;
+        if (code >= 0x100) {
+            uint32_t h = 2166136261u;
+            for (uint32_t i = 0; i < bytes; ++i) h = (h ^ b(glyphs + (code - 0x100) * bytes + i)) * 16777619u;
+            const auto* k = std::lower_bound(std::begin(kKanji), std::end(kKanji), h, [](auto& x, uint32_t v) { return x.dots < v; });
+            w += k != std::end(kKanji) && k->dots == h ? (wchar_t)k->ch : L'?';
+        } else if (const wchar_t v = code >= 0xDE && code <= 0xDF && !w.empty() ? voiced(w.back(), code) : 0) w.back() = v;
+        else if (const wchar_t v2 = kana_of(code)) w += v2;
+        else if (code >= 0x20 && code < 0x7F) w += (wchar_t)code;
+    }
+    return L"";
 }
 
 std::wstring lang_message(uint32_t msg) {
@@ -213,7 +301,7 @@ static void start(int which, uint32_t msg) {
     g_stream[which].p = nullptr;
     bool plain = which && g_plain;
     if (which) g_plain = false;
-    if (const int own = blood_talk(msg); own >= 0 && (size_t)own < g_own.size()) { g_stream[which].p = g_own[own].data(); return; }
+    if (const size_t own = (size_t)blood_talk(msg) + (g_sf3_lang ? 0 : std::size(kBloodTalk[0])); blood_talk(msg) >= 0 && own < g_own.size()) { g_stream[which].p = g_own[own].data(); return; }
     if (!g_sf3_lang || plain) return;
     const File* f = file_now();
     if (!f) return;
@@ -305,7 +393,7 @@ bool text_hook(SH2Context& c, uint32_t at) {
     case 0x06038A16u: {                                         // r8 the code, r3 its 12 rows, r5 how wide it is
         uint32_t code = c.r[8];
         g_drawing = 0;
-        if (code >= 0x4000 && code - 0x4000 < g_chars.size()) { c.r[3] = kLangGlyphs + (code - 0x4000) * kRows * 2; g_drawing = g_chars[code - 0x4000]; }
+        if (code >= 0x4000 && code - 0x4000 < g_chars.size()) { c.r[3] = kLangGlyphs + (code - 0x4000) * kRows * 2; g_drawing = g_sf3_lang ? g_chars[code - 0x4000] : 0; }
         else if (g_sf3_lang && code > 0x20 && code < 0x7F) g_drawing = (uint16_t)code;
         g_drawing_width = (uint8_t)c.r[5];
         return true;
@@ -313,7 +401,7 @@ bool text_hook(SH2Context& c, uint32_t at) {
     case 0x06038A17u: {                                         // scenario 1: r8 the code, r4 its 13 rows, r2 how wide it is
         uint32_t code = c.r[8];
         g_drawing = 0;
-        if (code >= 0x4000 && code - 0x4000 < g_chars.size()) { c.r[4] = kLangGlyphs + (code - 0x4000) * kRows * 2; c.r[2] = 14; g_drawing = g_chars[code - 0x4000]; }
+        if (code >= 0x4000 && code - 0x4000 < g_chars.size()) { c.r[4] = kLangGlyphs + (code - 0x4000) * kRows * 2; c.r[2] = 14; g_drawing = g_sf3_lang ? g_chars[code - 0x4000] : 0; }
         else if (g_sf3_lang && code > 0x20 && code < 0x7F) g_drawing = (uint16_t)code;
         g_drawing_width = (uint8_t)c.r[2];
         return true;

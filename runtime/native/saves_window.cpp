@@ -4,6 +4,7 @@
 #include "sf3.h"
 #include "tune_menu.h"
 #include "saturn.h"
+#include "ui.h"
 #include <windows.h>
 #include <commctrl.h>
 #include <shobjidl.h>
@@ -64,7 +65,7 @@ void fill() {
         std::wstring from = s.from.filename().wstring();
         if (fs::is_directory(base, ec)) { from = fs::relative(s.from, base, ec).wstring(); if (size_t k = from.rfind(L"Backup\\"); k != std::wstring::npos) if (size_t j = from.rfind(L'\\', k); j != std::wstring::npos) from = from.substr(j + 1); }
         if (saves_read(s.from).size() > 1) from += L"　" + fs::path(s.name).wstring();
-        const std::wstring cell[8] = {kScenario[save_scenario(s)], level, play, gold, when(s.date), kLetters[save_letters(s)], state == 2 ? L"損壞" : state ? L"已經有了" : L"可以匯入", from};
+        const std::wstring cell[8] = {T(kScenario[save_scenario(s)]), level, play, gold, when(s.date), T(kLetters[save_letters(s)]), state == 2 ? T(L"損壞") : state ? T(L"已經有了") : T(L"可以匯入"), from};
         LVITEMW v{LVIF_TEXT, (int)i};
         for (int c = 0; c < 8; ++c) { v.iSubItem = c; v.pszText = (LPWSTR)cell[c].c_str(); SendMessageW(l, c ? LVM_SETITEMW : LVM_INSERTITEMW, 0, (LPARAM)&v); }
         ListView_SetCheckState(l, (int)i, !state);
@@ -81,20 +82,20 @@ void read_path() {                           // what the path there now leads to
     SetCursor(LoadCursorW(nullptr, MAKEINTRESOURCEW(32514)));
     g_list = there ? saves_read(p) : std::vector<Save>{};
     fill();
-    if (p.empty()) note(L"選擇 SSF 的資料夾，或 Kronos 的記憶體檔（bkram.bin）。");
-    else if (!there) note(L"找不到這個位置。");
-    else if (g_list.empty()) note(L"這裡沒有《光明力量III》的存檔。");
-    else note(L"找到 " + std::to_wstring(g_list.size()) + L" 筆存檔。匯入後會另存新的一筆，不會蓋掉目前的進度，也不會更動原本的檔案。");
+    if (p.empty()) note(T(L"選擇 SSF 的資料夾，或 Kronos 的記憶體檔（bkram.bin）。"));
+    else if (!there) note(T(L"找不到這個位置。"));
+    else if (g_list.empty()) note(T(L"這裡沒有《光明力量III》的存檔。"));
+    else note(T(L"找到 ") + std::to_wstring(g_list.size()) + T(L" 筆存檔。匯入後會另存新的一筆，不會蓋掉目前的進度，也不會更動原本的檔案。"));
 }
 void set_path(const std::wstring& s) { g_path = s; SetWindowTextW(at(S_PATH), s.c_str()); KillTimer(g_w, 1); read_path(); }
 
 void choose(bool folder) {
     ComPtr<IFileOpenDialog> d;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&d)))) return;
-    COMDLG_FILTERSPEC f[2] = {{L"記憶體檔與存檔（*.bin;*.ram;*.bkr;*.bup）", L"*.bin;*.ram;*.bkr;*.bup"}, {L"所有檔案", L"*.*"}};
+    COMDLG_FILTERSPEC f[2] = {{T(L"記憶體檔與存檔（*.bin;*.ram;*.bkr;*.bup）"), L"*.bin;*.ram;*.bkr;*.bup"}, {T(L"所有檔案"), L"*.*"}};
     if (folder) d->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
     else d->SetFileTypes(2, f);
-    d->SetTitle(folder ? L"選擇 SSF 所在的資料夾" : L"選擇 Kronos 的記憶體檔（bkram.bin）");
+    d->SetTitle(folder ? T(L"選擇 SSF 所在的資料夾") : T(L"選擇 Kronos 的記憶體檔（bkram.bin）"));
     fs::path k = _wgetenv(L"LOCALAPPDATA") ? fs::path(_wgetenv(L"LOCALAPPDATA")) / "kronos" : fs::path();
     std::error_code ec;
     ComPtr<IShellItem> at_, it;
@@ -104,25 +105,25 @@ void choose(bool folder) {
     set_path(p);
     CoTaskMemFree(p);
 }
-void say(const std::wstring& s, bool good) { note(s); MessageBoxW(g_w, s.c_str(), L"匯入存檔", MB_OK | (good ? MB_ICONINFORMATION : MB_ICONWARNING)); }
+void say(const std::wstring& s, bool good) { note(s); MessageBoxW(g_w, s.c_str(), T(L"匯入存檔"), MB_OK | (good ? MB_ICONINFORMATION : MB_ICONWARNING)); }
 
 void bring_in() {
     std::vector<Save> v;
     int damaged = 0, lost = 0;
     for (int i : ticked()) if (g_state[i] == 2) ++damaged; else v.push_back(g_list[i]);
-    if (v.empty()) return say(damaged ? L"勾選的存檔已經損壞，無法匯入。" : L"請先勾選要匯入的存檔。", false);
+    if (v.empty()) return say(damaged ? T(L"勾選的存檔已經損壞，無法匯入。") : T(L"請先勾選要匯入的存檔。"), false);
     for (auto& s : v) { if (save_letters(s) == L_UNKNOWN) lost = 1; lost += save_usual_names(s); }
     const bool cart = SendMessageW(at(S_WHERE), CB_GETCURSEL, 0, 0) == 1;
     g_cfg.save = exe_dir() + "saves/SF3.bup";
-    if (!tune_backup()) return say(L"無法備份目前的存檔，所以沒有匯入。", false);
+    if (!tune_backup()) return say(T(L"無法備份目前的存檔，所以沒有匯入。"), false);
     const std::wstring e = saves_to_own(own_file(), cart, v);
     if (!e.empty()) return say(e, false);
-    std::wstring s = L"已匯入 " + std::to_wstring(v.size()) + L" 筆到" + (cart ? L"記憶卡匣" : L"主機記憶體") + L"：\n";
-    for (auto& x : v) s += std::wstring(L"\n　") + kScenario[save_scenario(x)] + L"　等級 " + std::to_wstring(save_level(x)) + L"　編號 " + fs::path(x.name.substr(9)).wstring();
-    if (lost) s += L"\n\n有些角色的名字是另一個版本的字，已改回遊戲原本的名字。";
-    if (damaged) s += L"\n\n有損壞的存檔沒有匯入。";
+    std::wstring s = T(L"已匯入 ") + std::to_wstring(v.size()) + T(L" 筆到") + (cart ? T(L"記憶卡匣") : T(L"主機記憶體")) + L"：\n";
+    for (auto& x : v) s += std::wstring(L"\n　") + T(kScenario[save_scenario(x)]) + T(L"　等級 ") + std::to_wstring(save_level(x)) + T(L"　編號 ") + fs::path(x.name.substr(9)).wstring();
+    if (lost) s += T(L"\n\n有些角色的名字是另一個版本的字，已改回遊戲原本的名字。");
+    if (damaged) s += T(L"\n\n有損壞的存檔沒有匯入。");
     read_here(); fill();
-    say(s + L"\n\n進遊戲後選「繼續」就能讀取。", true);
+    say(s + T(L"\n\n進遊戲後選「繼續」就能讀取。"), true);
 }
 LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     switch (m) {
@@ -176,7 +177,8 @@ void saves_window_open(HWND owner) {
         if (const wchar_t* l = _wgetenv(L"LOCALAPPDATA")) { fs::path k = fs::path(l) / "kronos" / "bkram.bin"; if (fs::exists(k, ec)) g_path = k.wstring(); }
     }
     g_dpi = (int)GetDpiForWindow(owner);
-    if (!g_font) g_font = CreateFontW(-S(14), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Microsoft JhengHei UI");
+    if (g_font) DeleteObject(g_font);
+    g_font = CreateFontW(-S(14), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, ui_font());
     const int W = 940, H = 520;
     RECT r{0, 0, S(W), S(H)}, o;
     const DWORD st = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
@@ -186,23 +188,23 @@ void saves_window_open(HWND owner) {
     GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mi);
     const int ww = r.right - r.left, wh = r.bottom - r.top;
     const int x = std::clamp((int)(o.left + o.right - ww) / 2, (int)mi.rcWork.left, std::max((int)mi.rcWork.left, (int)mi.rcWork.right - ww)), y = std::clamp((int)(o.top + o.bottom - wh) / 2, (int)mi.rcWork.top, std::max((int)mi.rcWork.top, (int)mi.rcWork.bottom - wh));
-    g_w = CreateWindowW(L"SF3-PC-OriginSaves", L"匯入存檔", st, x, y, ww, wh, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
-    make(L"STATIC", L"來源", SS_CENTERIMAGE, S_LABEL, 18, 15, 56, 28);
+    g_w = CreateWindowW(L"SF3-PC-OriginSaves", T(L"匯入存檔"), st, x, y, ww, wh, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
+    make(L"STATIC", T(L"來源"), SS_CENTERIMAGE, S_LABEL, 18, 15, 56, 28);
     make(L"EDIT", g_path.c_str(), WS_TABSTOP | ES_AUTOHSCROLL, S_PATH, 76, 16, W - 76 - 330, 26, WS_EX_CLIENTEDGE);
-    make(L"BUTTON", L"SSF 資料夾…", WS_TABSTOP, S_SSF, W - 322, 14, 140, 30);
-    make(L"BUTTON", L"Kronos 記憶體檔…", WS_TABSTOP, S_KRONOS, W - 176, 14, 160, 30);
+    make(L"BUTTON", T(L"SSF 資料夾…"), WS_TABSTOP, S_SSF, W - 322, 14, 140, 30);
+    make(L"BUTTON", T(L"Kronos 記憶體檔…"), WS_TABSTOP, S_KRONOS, W - 176, 14, 160, 30);
     HWND l = make(WC_LISTVIEWW, L"", WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SINGLESEL, S_LIST, 16, 56, W - 32, 330, WS_EX_CLIENTEDGE);
     ListView_SetExtendedListViewStyle(l, LVS_EX_CHECKBOXES | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
-    const struct { const wchar_t* s; int w; } col[8] = {{L"部", 84}, {L"主角等級", 72}, {L"遊戲時間", 74}, {L"金錢", 76}, {L"存檔日期", 134}, {L"名字版本", 104}, {L"狀態", 78}, {L"檔案", 262}};
+    const struct { const wchar_t* s; int w; } col[8] = {{T(L"部"), 84}, {T(L"主角等級"), 72}, {T(L"遊戲時間"), 74}, {T(L"金錢"), 76}, {T(L"存檔日期"), 134}, {T(L"名字版本"), 104}, {T(L"狀態"), 78}, {T(L"檔案"), 262}};
     for (int i = 0; i < 8; ++i) { LVCOLUMNW c{LVCF_TEXT | LVCF_WIDTH | LVCF_FMT}; c.fmt = i >= 1 && i <= 3 ? LVCFMT_RIGHT : LVCFMT_LEFT; c.cx = S(col[i].w); c.pszText = (LPWSTR)col[i].s; SendMessageW(l, LVM_INSERTCOLUMNW, i, (LPARAM)&c); }
     make(L"STATIC", L"", SS_NOPREFIX, S_NOTE, 18, 396, W - 36, 40);
-    make(L"BUTTON", L"全選", WS_TABSTOP, S_ALL, 16, 466, 80, 34);
-    make(L"STATIC", L"存到", SS_CENTERIMAGE | SS_RIGHT, S_WHERE_LABEL, 330, 466, 130, 34);
+    make(L"BUTTON", T(L"全選"), WS_TABSTOP, S_ALL, 16, 466, 80, 34);
+    make(L"STATIC", T(L"存到"), SS_CENTERIMAGE | SS_RIGHT, S_WHERE_LABEL, 330, 466, 130, 34);
     HWND c = make(L"COMBOBOX", L"", WS_TABSTOP | CBS_DROPDOWNLIST, S_WHERE, 470, 470, 150, 200);
-    for (const wchar_t* x : {L"主機記憶體", L"記憶卡匣"}) SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)x);
+    for (const wchar_t* x : {T(L"主機記憶體"), T(L"記憶卡匣")}) SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)x);
     SendMessageW(c, CB_SETCURSEL, 0, 0);
-    make(L"BUTTON", L"匯入勾選的存檔", WS_TABSTOP, S_DO, W - 306, 466, 180, 34);
-    make(L"BUTTON", L"關閉", WS_TABSTOP, S_CLOSE, W - 116, 466, 100, 34);
+    make(L"BUTTON", T(L"匯入勾選的存檔"), WS_TABSTOP, S_DO, W - 306, 466, 180, 34);
+    make(L"BUTTON", T(L"關閉"), WS_TABSTOP, S_CLOSE, W - 116, 466, 100, 34);
     EnableWindow(owner, FALSE);
     read_here(); read_path();
     ShowWindow(g_w, SW_SHOW);

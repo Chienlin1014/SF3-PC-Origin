@@ -4,13 +4,14 @@ OUT is like lang/*.pic (pictures.py) with the file's new size behind the old one
 import json, os, struct, sys, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import image, portraits
+from say import say
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def main(cue3, cuep, out):
     a, p = image.Disc(cue3), image.Disc(cuep)
-    if a.ident()[0] != 'GS-9203': raise image.DiscError('需要第三部的光碟')
-    if p.ident()[0] != '6106979': raise image.DiscError('這不是特典光碟（Premium Disc）')
+    if a.ident()[0] != 'GS-9203': raise image.DiscError(say('需要第三部的光碟', 'シナリオ3のディスクが必要です'))
+    if p.ident()[0] != '6106979': raise image.DiscError(say('這不是特典光碟（Premium Disc）', 'プレミアムディスクではありません'))
     new = portraits.build(json.load(open(os.path.join(HERE, '..', 'games', 'portraits.json'), encoding='utf-8')), a.read, p.read)
     b = b''
     for f, n in sorted(new.items()):

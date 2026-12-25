@@ -7,6 +7,7 @@ memory they are to go, for each its number and the addresses of its frames and a
 import os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import image
+from say import say
 MODELS = range(872, 878)
 FIGURES = range(0x174, 0x17A)
 AT = 0x252000                       # behind scenario 2's own XBTL218.CHR (at 0x210000), where the game's memory is free in that battle
@@ -48,8 +49,8 @@ def model(old, new):
 
 def main(cue2, other, out):
     a, d = image.Disc(cue2), image.Disc(other)
-    if a.ident()[0] != 'GS-9188': raise image.DiscError('需要第二部的光碟')
-    if d.ident()[0] not in SOURCES: raise image.DiscError('需要第三部或特典光碟')
+    if a.ident()[0] != 'GS-9188': raise image.DiscError(say('需要第二部的光碟', 'シナリオ2のディスクが必要です'))
+    if d.ident()[0] not in SOURCES: raise image.DiscError(say('需要第三部或特典光碟', 'シナリオ3かプレミアムディスクが必要です'))
     o = [b'SF3BLOOD']
     for n in MODELS:
         m = model(a.read('/X8PC%d.BIN' % n), d.read('/X8PC%d.BIN' % n)); o += [struct.pack('<I', len(m)), m]

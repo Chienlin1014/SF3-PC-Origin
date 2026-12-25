@@ -4,7 +4,7 @@ translation. Nothing of the game: every player's own discs are converted on the 
 import glob, os, py_compile, re, shutil, sys, zipfile
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(R)
 OUT = 'dist/SF3-PC-Origin/'
-CONVERTER = ('convert', 'analyze', 'emit', 'native', 'isa', 'image', 'faces', 'blood', 'portraits', 'update')
+CONVERTER = ('convert', 'analyze', 'emit', 'native', 'isa', 'image', 'faces', 'blood', 'portraits', 'update', 'say')
 LEFT_OUT = {'test', 'idlelib', 'tkinter', 'ensurepip', 'lib2to3', 'turtledemo', 'site-packages', '__pycache__', 'venv', 'pydoc_data', 'curses', 'sqlite3', 'dbm', 'distutils', 'unittest', 'wsgiref', 'xmlrpc', '_pyrepl', 'msilib'}
 PYD = ('_socket', 'select', '_multiprocessing', '_queue', '_overlapped', '_asyncio', '_ctypes', 'unicodedata')
 

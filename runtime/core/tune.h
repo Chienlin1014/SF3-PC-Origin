@@ -22,7 +22,7 @@ bool blood_hook(SH2Context& c, uint32_t at);    // after it, as sh2_hook
 bool blood_step(SH2Context& c);                 // true: c.pc was one of our own places, and is not now
 void blood_load(const std::string& path);       // what converter/blood.py made
 int  blood_talk(uint32_t msg);                  // which of our lines a message's number stands for, or -1
-extern const char* const kBloodTalk[9];
+extern const char* const kBloodTalk[2][9];      // in Chinese and in Japanese
 
 // The party as the game keeps it, which is what it saves. Only while the game does not run.
 enum Stat { S_LEVEL, S_EXP, S_HP_MAX, S_HP, S_MP_MAX, S_MP, S_ATTACK, S_DEFENSE, S_SPEED, S_MOVE, S_LUCK, S_COUNT };
@@ -61,4 +61,4 @@ void party_gold_set(int v);
 std::vector<uint8_t> party_copy();              // everybody, their friendship and the gold, to put back
 void party_restore(const std::vector<uint8_t>& b);
 enum NameOf { N_ITEM, N_SPELL, N_ART, N_CLASS, N_WEAPON };
-std::wstring game_name(int of, int n);          // in Chinese; empty: it has none
+std::wstring game_name(int of, int n);          // in the language of our windows; empty: it has none

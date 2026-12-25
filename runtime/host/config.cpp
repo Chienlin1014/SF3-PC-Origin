@@ -1,5 +1,6 @@
 #include "config.h"
 #include "tune.h"
+#include "ui.h"
 #include "sf3.h"
 #include <windows.h>
 #include <cstdio>
@@ -16,7 +17,7 @@ const wchar_t* const kActionName[ACT_COUNT] = {L"上", L"下", L"左", L"右", L
 static const wchar_t* const kPadName[PAD_COUNT] = {L"十字上", L"十字下", L"十字左", L"十字右", L"選單鍵 ☰", L"檢視鍵 ⧉", L"左搖桿按下", L"右搖桿按下", L"LB", L"RB",
                                                    nullptr, nullptr, L"A", L"B", L"X", L"Y", L"LT", L"RT", L"左搖桿上", L"左搖桿下", L"左搖桿左", L"左搖桿右",
                                                    L"右搖桿上", L"右搖桿下", L"右搖桿左", L"右搖桿右"};
-const wchar_t* pad_name(int c) { return c >= 0 && c < PAD_COUNT && kPadName[c] ? kPadName[c] : L"—"; }
+const wchar_t* pad_name(int c) { return c >= 0 && c < PAD_COUNT && kPadName[c] ? T(kPadName[c]) : L"—"; }
 
 std::wstring key_name(int vk) {
     if (!vk) return L"—";
@@ -25,7 +26,7 @@ std::wstring key_name(int vk) {
     if ((sc & 0xFF00) || (vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_INSERT || vk == VK_DELETE) l |= 1 << 24;
     wchar_t s[64];
     if (GetKeyNameTextW(l, s, 64) > 0) return s;
-    swprintf(s, 64, L"鍵 %02X", vk);
+    swprintf(s, 64, T(L"鍵 %02X"), vk);
     return s;
 }
 
@@ -49,7 +50,7 @@ std::string exe_dir() {
 
 struct Num { const char* name; int Config::*v; int lo, hi; };
 static const Num kNums[] = {{"speed", &Config::speed, 100, 150}, {"volume", &Config::volume, 0, 100}, {"window", &Config::window, 1, 8},
-                            {"detail", &Config::detail, 0, 8}, {"wide", &Config::wide, 0, 1}, {"water", &Config::water, 0, 1}, {"smooth", &Config::smooth, 0, 1}, {"lang", &Config::lang, 0, 1}, {"faces", &Config::faces, 0, 1}, {"bold", &Config::bold, 0, 1}, {"filter", &Config::filter, 0, 1}, {"update_check", &Config::update_check, 0, 1}, {"deadzone", &Config::deadzone, 5, 90}};
+                            {"detail", &Config::detail, 0, 8}, {"wide", &Config::wide, 0, 1}, {"water", &Config::water, 0, 1}, {"smooth", &Config::smooth, 0, 1}, {"lang", &Config::lang, 0, 1}, {"ui", &Config::ui, 0, 1}, {"faces", &Config::faces, 0, 1}, {"bold", &Config::bold, 0, 1}, {"filter", &Config::filter, 0, 1}, {"update_check", &Config::update_check, 0, 1}, {"deadzone", &Config::deadzone, 5, 90}};
 
 void config_load() {
     g_tune.blood = 1;               // it asks before it changes anything
@@ -83,6 +84,7 @@ void config_load() {
             to[1] = y < lo || y > hi ? lo : y;
         }
     }
+    g_ui = g_conf.ui;
     // settings of an earlier version: an action it did not have leaves its keys to those the player gave them to
     for (int a = 0; a < ACT_COUNT; ++a) if (!said[a]) for (int& k : g_conf.key[a])
         for (int o = 0; o < ACT_COUNT; ++o) if (said[o] && (g_conf.key[o][0] == k || g_conf.key[o][1] == k)) k = 0;

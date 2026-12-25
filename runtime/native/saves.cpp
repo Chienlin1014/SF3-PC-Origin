@@ -1,4 +1,5 @@
 #include "saves.h"
+#include "ui.h"
 #include "save_names.inc"
 #include <algorithm>
 #include <cstring>
@@ -227,17 +228,17 @@ std::wstring saves_to_own(const fs::path& bup, bool cartridge, std::vector<Save>
         bool ok;
         Bytes b = whole(p, &ok);
         auto v = read_own(b);
-        if (!ok || (v.empty() && !b.empty())) return L"無法讀取目前的存檔：" + p.wstring();
+        if (!ok || (v.empty() && !b.empty())) return T(L"無法讀取目前的存檔：") + p.wstring();
         for (auto& s : v) taken.insert(s.name);
         if (p == to) have = v;
     }
     // the room there is, as the machine counts it (third_party/saturn-recomp, bios.cpp)
     const size_t size = cartridge ? 0x80000 : 0x20000, block = cartridge ? 512 : 64;
-    for (auto& s : saves) { s.name = free_name(save_scenario(s), taken); if (s.name.empty()) return L"這一部的存檔編號已經用完"; have.push_back(s); }
+    for (auto& s : saves) { s.name = free_name(save_scenario(s), taken); if (s.name.empty()) return T(L"這一部的存檔編號已經用完"); have.push_back(s); }
     size_t used = 0;
     for (auto& s : have) used += (s.data.size() + 34 + block - 1) / block + 1;
-    if (used > size / block - 2) return cartridge ? L"記憶卡匣的空間不足，請少選幾筆" : L"主機記憶體的空間不足，請少選幾筆，或改存到記憶卡匣";
+    if (used > size / block - 2) return cartridge ? T(L"記憶卡匣的空間不足，請少選幾筆") : T(L"主機記憶體的空間不足，請少選幾筆，或改存到記憶卡匣");
     std::sort(have.begin(), have.end(), [](auto& a, auto& b) { return a.name < b.name; });
     fs::create_directories(to.parent_path(), ec);
-    return replace(to, write_own(have)) ? L"" : L"無法寫入存檔：" + to.wstring();
+    return replace(to, write_own(have)) ? L"" : T(L"無法寫入存檔：") + to.wstring();
 }

@@ -5,6 +5,7 @@ import binascii, json, os, re, sys, time
 from concurrent.futures import ProcessPoolExecutor
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from image import Disc, DiscError
+from say import say
 import analyze, emit, native
 
 
@@ -54,12 +55,12 @@ def main(gamefile, cue, out, *missed):
     game = json.load(open(gamefile, encoding='utf-8'))
     disc = Disc(cue)
     if disc.ident() != (game['product'], game['version']):
-        raise DiscError('這張光碟是 %s %s，需要的是 %s %s' % (*disc.ident(), game['product'], game['version']))
+        raise DiscError(say('這張光碟是 %s %s，需要的是 %s %s', 'このディスクは %s %s です。必要なのは %s %s です') % (*disc.ident(), game['product'], game['version']))
     progs = programs(game, disc)
     crc = 0
     for n, d, b in progs: crc = binascii.crc32(d, crc)
     if game.setdefault('sum', '%08X' % crc) != '%08X' % crc:
-        raise DiscError('這份映像檔裡的遊戲程式和原版光碟不同（可能已套用過補丁），請使用未修改的原版映像檔')
+        raise DiscError(say('這份映像檔裡的遊戲程式和原版光碟不同（可能已套用過補丁），請使用未修改的原版映像檔', 'イメージ内のゲームプログラムが元のディスクと異なります（パッチ適用済みの可能性があります）。変更していないイメージをお使いください'))
     # name -> entry points the analysis does not find by itself: those kept in the game file (only addresses), and those
     # the interpreter had to run (sh2_report), which are added to it
     learned = {k: {int(a, 16) for a in v} for k, v in game.get('seeds', {}).items()}

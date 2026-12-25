@@ -9,6 +9,7 @@ extern volatile int g_sf3_faces;            // 1: the redrawn portraits
 void faces_load(const std::string& path);   // games/sc3jp.faces, when the player has made it
 bool faces_there();
 std::wstring lang_name(const std::string& kept);     // a name as a save has it, to read in the language that is on
+std::wstring disc_message(uint32_t msg);             // one of the disc's own, those every scene has: names of things; empty: there is none
 std::wstring lang_message(uint32_t msg);             // one of the messages all scenes share, in Chinese; empty: there is none
 void lang_sector(uint32_t fad, uint8_t* data);      // a sector's 2048 bytes as the drive read them
 bool cdrom_read_disc(uint32_t fad, uint8_t* raw);   // cdrom.cpp: without the translation

@@ -11,6 +11,7 @@
 #include "text.h"
 #include "tune.h"
 #include "tune_menu.h"
+#include "ui.h"
 #include "party_window.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -193,7 +194,7 @@ static ULONGLONG g_osd_until;
 static std::wstring g_status;                   // the bottom line: the GPU, the pads
 
 void osd(const std::wstring& s) { g_osd = s; g_osd_until = GetTickCount64() + 1500; }
-static std::wstring detail_name(int n) { wchar_t s[64]; if (!n) return L"自動（配合視窗）"; swprintf(s, 64, n == 1 ? L"原始 1×" : L"%d×", n); return s; }
+static std::wstring detail_name(int n) { wchar_t s[64]; if (!n) return T(L"自動（配合視窗）"); swprintf(s, 64, n == 1 ? T(L"原始 1×") : L"%d×", n); return s; }
 static std::wstring times(int percent) { wchar_t s[32]; swprintf(s, 32, L"%d.%02d×", percent / 100, percent % 100); return s; }
 
 static void window_size();
@@ -230,7 +231,7 @@ static void wide_toggle() {
     g_conf.wide ^= 1;
     if (g_conf.fullscreen) g_reshape = !g_reshape;
     else if (!IsZoomed(g_wnd)) window_size();
-    osd(g_conf.wide ? L"畫面比例：16:9" : L"畫面比例：4:3（原版）");
+    osd(g_conf.wide ? T(L"畫面比例：16:9") : T(L"畫面比例：4:3（原版）"));
 }
 
 static void menu_set(bool open) {
@@ -242,18 +243,18 @@ static void menu_set(bool open) {
 static void speed_toggle() {
     g_conf.speed_on = !g_conf.speed_on;
     if (g_conf.speed_on && g_conf.speed == 100) g_conf.speed = 150;
-    osd(g_conf.speed_on ? L"倍速 " + times(g_conf.speed) : L"原速");
+    osd(g_conf.speed_on ? T(L"倍速 ") + times(g_conf.speed) : T(L"原速"));
 }
 
 static void lang_set(int to) {
-    if (!lang_there()) { osd(L"找不到 lang 資料夾裡的翻譯檔"); return; }
+    if (!lang_there()) { osd(T(L"找不到 lang 資料夾裡的翻譯檔")); return; }
     g_sf3_lang = g_conf.lang = to;
-    osd(to ? L"語言：繁體中文（下一句起）" : L"語言：日文（下一句起）");
+    osd(to ? T(L"語言：繁體中文（下一句起）") : T(L"語言：日文（下一句起）"));
 }
 // Fonts with the letters of Traditional Chinese that come with Windows, or with Office
 static const struct { const char* face; const wchar_t* name; } kFonts[] = {{"", L"點陣字（原版風格）"}, {"Microsoft JhengHei", L"微軟正黑體"}, {"MingLiU", L"細明體"}, {"DFKai-SB", L"標楷體"}};
 static std::wstring font_name(const std::string& f) {
-    for (auto& k : kFonts) if (f == k.face) return k.name;
+    for (auto& k : kFonts) if (f == k.face) return T(k.name);
     wchar_t w[64] = L"";
     MultiByteToWideChar(CP_UTF8, 0, f.c_str(), -1, w, 64);
     return w;
@@ -288,8 +289,8 @@ static std::wstring quick_time(bool last) {     // when it was made; empty: ther
     return s;
 }
 static void quick_say() {
-    static const wchar_t* const said[] = {nullptr, L"已即時存檔", L"已回到即時存檔的地方", L"還沒有即時存檔", L"即時存檔的檔案不完整，沒有讀取",
-                                          L"這份即時存檔是別的版本存的，不能讀取", L"現在不能即時存讀，請稍後再試", L"即時存檔寫不進去，請檢查磁碟空間"};
+    const wchar_t* const said[] = {nullptr, T(L"已即時存檔"), T(L"已回到即時存檔的地方"), T(L"還沒有即時存檔"), T(L"即時存檔的檔案不完整，沒有讀取"),
+                                          T(L"這份即時存檔是別的版本存的，不能讀取"), T(L"現在不能即時存讀，請稍後再試"), T(L"即時存檔寫不進去，請檢查磁碟空間")};
     if (int k = sf3_quick_said()) osd(said[k]);
 }
 
@@ -313,19 +314,19 @@ static void main_change(int row, int d) {
 static std::wstring main_value(int row) {
     wchar_t s[64] = L"";
     switch (row) {
-    case M_QLOAD: { std::wstring t = quick_time(false); return t.empty() ? L"（沒有）" : t; }
-    case M_SPEED_ON: return g_conf.speed_on ? L"開" : L"關";
+    case M_QLOAD: { std::wstring t = quick_time(false); return t.empty() ? T(L"（沒有）") : t; }
+    case M_SPEED_ON: return g_conf.speed_on ? T(L"開") : T(L"關");
     case M_SPEED: return times(g_conf.speed);
     case M_VOLUME: swprintf(s, 64, L"%d%%", g_conf.volume); break;
-    case M_FULL: return g_conf.fullscreen ? L"開" : L"關";
+    case M_FULL: return g_conf.fullscreen ? T(L"開") : T(L"關");
     case M_WINDOW: swprintf(s, 64, L"%d × %d", window_w(g_conf.window), 240 * g_conf.window); break;
-    case M_WIDE: return g_conf.wide ? L"16:9" : L"4:3（原版）";
+    case M_WIDE: return g_conf.wide ? L"16:9" : T(L"4:3（原版）");
     case M_DETAIL: return detail_name(g_conf.detail);
-    case M_LANG: return !lang_there() ? L"日文（找不到 lang 資料夾）" : g_conf.lang ? L"繁體中文" : L"日文（原版）";
+    case M_LANG: return !lang_there() ? T(L"日文（找不到 lang 資料夾）") : g_conf.lang ? T(L"繁體中文") : T(L"日文（原版）");
     case M_FONT: return font_name(g_conf.font);
-    case M_SMOOTH: return g_conf.smooth ? L"開" : L"關（原版）";
-    case M_WATER: return g_conf.water ? L"開" : L"關（原版畫法）";
-    case M_FILTER: return g_conf.filter ? L"柔化" : L"清晰點陣";
+    case M_SMOOTH: return g_conf.smooth ? T(L"開") : T(L"關（原版）");
+    case M_WATER: return g_conf.water ? T(L"開") : T(L"關（原版畫法）");
+    case M_FILTER: return g_conf.filter ? T(L"柔化") : T(L"清晰點陣");
     case M_DEAD: swprintf(s, 64, L"%d%%", g_conf.deadzone); break;
     }
     return s;
@@ -338,7 +339,7 @@ static bool g_party_alone;
 static void party_open(bool alone) {
     menu_set(true);
     for (int i = 0; i < 100 && !tune_ready(); ++i) Sleep(5);        // until the game has stopped
-    if (!tune_ready()) { if (alone) menu_set(false); osd(L"進入遊戲後才能調整"); return; }
+    if (!tune_ready()) { if (alone) menu_set(false); osd(T(L"進入遊戲後才能調整")); return; }
     g_party_alone = alone;
     if (alone) g_page = P_MAIN;
     input_clear();
@@ -369,7 +370,7 @@ static void menu_nav(int n) {
         if (n == N_BACK || (n == N_OK && g_row == T_BACK)) { g_page = P_MAIN; g_row = M_TUNE; return; }
         if (n == N_OK && g_row == T_UNITS) {
             if (!g_by_pad) party_open(false);
-            else if (tune_ready()) { unit_open(); g_page = P_UNIT; g_row = 0; } else osd(L"進入遊戲後才能調整");
+            else if (tune_ready()) { unit_open(); g_page = P_UNIT; g_row = 0; } else osd(T(L"進入遊戲後才能調整"));
             return;
         }
         bool act = g_row == T_RESET || g_row == T_BACKUPS;          // these are done, not turned
@@ -413,8 +414,8 @@ static void draw_menu(float w, float h) {
     g_d2d->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), &b);
     auto text = [&](const std::wstring& s, float x, float y, float cw, float size, uint32_t rgb, int align = 0, bool bold = false) {
         ComPtr<IDWriteTextFormat> f;
-        g_write->CreateTextFormat(L"Microsoft JhengHei UI", nullptr, bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-                                  DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"zh-tw", &f);
+        g_write->CreateTextFormat(ui_font(), nullptr, bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
+                                  DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, ui_locale(), &f);
         f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         f->SetTextAlignment(align == 1 ? DWRITE_TEXT_ALIGNMENT_CENTER : align == 2 ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
         b->SetColor(D2D1::ColorF(rgb));
@@ -437,10 +438,10 @@ static void draw_menu(float w, float h) {
     b->SetColor(D2D1::ColorF(0x10243A, .96f));
     g_d2d->FillRoundedRectangle(D2D1::RoundedRect(g_panel, 10, 10), b.Get());
     float x = g_panel.left + rh * .7f, in = pw - rh * 1.4f;
-    static const wchar_t* const title[] = {L"SF3-PC-Origin", L"按鍵設定", L"數值與難度", L"角色能力"};
+    const wchar_t* const title[] = {L"SF3-PC-Origin", T(L"按鍵設定"), T(L"數值與難度"), T(L"角色能力")};
     text(title[g_page], x, g_panel.top + rh * .4f, in, fs * 1.25f, 0xF2D27A, 0, true);
     if (g_page == P_KEYS) for (int c = 0; c < 4; ++c) {
-        static const wchar_t* const head[4] = {L"鍵盤", L"鍵盤（備用）", L"手把", L"手把（備用）"};
+        const wchar_t* const head[4] = {T(L"鍵盤"), T(L"鍵盤（備用）"), T(L"手把"), T(L"手把（備用）")};
         text(head[c], g_panel.left + pw * (.28f + .18f * c), g_panel.top + rh * 1.1f, pw * .17f, fs * .85f, 0x9FB6CC, 1);
     }
     for (int r = 0; r < rows; ++r) {
@@ -454,7 +455,7 @@ static void draw_menu(float w, float h) {
         }
         uint32_t c = sel ? 0xFFFFFF : 0xD5DEE8;
         if (g_page != P_KEYS) {
-            text(g_page == P_MAIN ? kMainName[r] : g_page == P_TUNE ? tune_name(r) : unit_name(r), x, ty, in, fs, c);
+            text(g_page == P_MAIN ? T(kMainName[r]) : g_page == P_TUNE ? tune_name(r) : unit_name(r), x, ty, in, fs, c);
             std::wstring v = g_page == P_MAIN ? main_value(r) : g_page == P_TUNE ? tune_value(r) : unit_value(r);
             if (sel && !v.empty() && !(g_page == P_MAIN && r == M_QLOAD)) v = L"◀  " + v + L"  ▶";
             if (!v.empty()) text(v, x, ty, in, fs, sel ? 0xF2D27A : 0x9FB6CC, 2);
@@ -462,36 +463,36 @@ static void draw_menu(float w, float h) {
                 ComPtr<IDWriteTextFormat> f;
                 ComPtr<IDWriteTextLayout> l;
                 DWRITE_TEXT_METRICS m{};
-                g_write->CreateTextFormat(L"Microsoft JhengHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, fs, L"zh-tw", &f);
+                g_write->CreateTextFormat(ui_font(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, fs, ui_locale(), &f);
                 if (!v.empty() && SUCCEEDED(g_write->CreateTextLayout(v.c_str(), (UINT32)v.size(), f.Get(), 9999, 99, &l))) l->GetMetrics(&m);
                 g_back_r = x + in - m.width + fs * 1.8f; g_back_l = v.empty() ? g_back_r : g_back_r - fs * 3;
             }
         } else if (r >= ACT_COUNT) {
-            text(r == ACT_COUNT ? L"恢復預設按鍵" : L"返回", x, ty, in, fs, c);
+            text(r == ACT_COUNT ? T(L"恢復預設按鍵") : T(L"返回"), x, ty, in, fs, c);
         } else {
-            text(kActionName[r], x, ty, in, fs, c);
+            text(T(kActionName[r]), x, ty, in, fs, c);
             for (int k = 0; k < 4; ++k) {
                 bool cell = sel && k == g_col;
                 std::wstring v = k >= 2 ? pad_name(g_conf.pad[r][k & 1]) : key_name(g_conf.key[r][k & 1]);
-                if (cell && g_capture) v = L"請按下按鍵…";
+                if (cell && g_capture) v = T(L"請按下按鍵…");
                 text(v, g_panel.left + pw * (.28f + .18f * k), ty, pw * .17f, fs * .95f, cell ? 0xF2D27A : 0xC2CEDA, 1);
             }
         }
     }
-    std::wstring foot = g_page == P_MAIN ? g_status : g_page == P_TUNE ? tune_foot(g_row) : g_page == P_UNIT ? std::wstring(L"改的是目前進度，存檔後才會寫進存檔") : g_capture ? (g_col >= 2 ? L"按下手把上要使用的按鍵（Esc 取消）" : L"按下鍵盤上要使用的按鍵（Esc 取消）")
-                                                                : L"Enter／A 變更　Delete／X 清除　Esc／B 返回";
+    std::wstring foot = g_page == P_MAIN ? g_status : g_page == P_TUNE ? tune_foot(g_row) : g_page == P_UNIT ? std::wstring(T(L"改的是目前進度，存檔後才會寫進存檔")) : g_capture ? (g_col >= 2 ? T(L"按下手把上要使用的按鍵（Esc 取消）") : T(L"按下鍵盤上要使用的按鍵（Esc 取消）"))
+                                                                : T(L"Enter／A 變更　Delete／X 清除　Esc／B 返回");
     text(foot, x, g_panel.bottom - rh * 1.05f, in, fs * .8f, 0x8AA0B6);
     note();
 }
 
 // ---- the menu bar ------------------------------------------------------------------------------------------
 // Everything a mouse can reach at the top of the window, with the keys that do the same beside it.
-enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE, ID_BLOOD,
+enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE, ID_BLOOD, ID_UI_CHINESE, ID_UI_JAPANESE,
        ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000 };
 static std::wstring keys_of(int action) {
     std::wstring s;
     for (int k : g_conf.key[action]) if (k) s += (s.empty() ? L"" : L"、") + key_name(k);
-    for (int c : g_conf.pad[action]) if (c >= 0) s += (s.empty() ? L"手把 " : L"　手把 ") + std::wstring(pad_name(c));
+    for (int c : g_conf.pad[action]) if (c >= 0) s += (s.empty() ? T(L"手把 ") : T(L"　手把 ")) + std::wstring(pad_name(c));
     return s.empty() ? s : L"\t" + s;
 }
 static void bar_fill(HMENU m, int which) {
@@ -508,103 +509,106 @@ static void bar_fill(HMENU m, int which) {
     wchar_t s[128];
     switch (which) {
     case 0:
-        add(ID_MENU, L"遊戲內選單" + keys_of(ACT_MENU));
+        add(ID_MENU, T(L"遊戲內選單") + keys_of(ACT_MENU));
         line();
         {
             std::wstring t = quick_time(false), l = quick_time(true);
-            add(ID_QSAVE, L"即時存檔" + keys_of(ACT_QSAVE));
-            add(t.empty() ? ID_NONE : ID_QLOAD, L"即時讀檔（" + (t.empty() ? L"沒有" : t) + L"）" + keys_of(ACT_QLOAD));
-            add(l.empty() ? ID_NONE : ID_QLAST, L"讀取前一份即時存檔（" + (l.empty() ? L"沒有" : l) + L"）");
+            add(ID_QSAVE, T(L"即時存檔") + keys_of(ACT_QSAVE));
+            add(t.empty() ? ID_NONE : ID_QLOAD, T(L"即時讀檔（") + (t.empty() ? T(L"沒有") : t) + L"）" + keys_of(ACT_QLOAD));
+            add(l.empty() ? ID_NONE : ID_QLAST, T(L"讀取前一份即時存檔（") + (l.empty() ? T(L"沒有") : l) + L"）");
         }
         line();
-        add(ID_SHOT, L"擷取畫面" + keys_of(ACT_SHOT));
-        add(ID_SHOTS, L"開啟截圖資料夾");
+        add(ID_SHOT, T(L"擷取畫面") + keys_of(ACT_SHOT));
+        add(ID_SHOTS, T(L"開啟截圖資料夾"));
         line();
-        add(ID_DISC, L"更換光碟映像…");
+        add(ID_DISC, T(L"更換光碟映像…"));
         line();
 #ifdef SF3_NATIVE
-        add(ID_TITLES, L"回到作品選擇畫面");
+        add(ID_TITLES, T(L"回到作品選擇畫面"));
 #endif
-        add(ID_QUIT, L"結束遊戲");
+        add(ID_QUIT, T(L"結束遊戲"));
         break;
     case 1:
-        add(ID_SPEED_KEY, L"切換倍速" + keys_of(ACT_SPEED), g_conf.speed_on);
+        add(ID_SPEED_KEY, T(L"切換倍速") + keys_of(ACT_SPEED), g_conf.speed_on);
         line();
         for (int v = 100; v <= 150; v += 10)
-            add(ID_SPEED + v, v == 100 ? L"原速" : times(v), g_conf.speed_on ? g_conf.speed == v : v == 100, true);
+            add(ID_SPEED + v, v == 100 ? T(L"原速") : times(v), g_conf.speed_on ? g_conf.speed == v : v == 100, true);
         line();
-        add(ID_NONE, L"只加快移動、對話與戰場，音樂維持原速");
+        add(ID_NONE, T(L"只加快移動、對話與戰場，音樂維持原速"));
         line();
-        add(ID_SMOOTH_CPU, L"減少停頓（縮短轉場與換人時的等待）", g_conf.smooth == 1);
+        add(ID_SMOOTH_CPU, T(L"減少停頓（縮短轉場與換人時的等待）"), g_conf.smooth == 1);
         break;
     case 2:
-        add(ID_FULL, L"全螢幕" + keys_of(ACT_FULLSCREEN), g_conf.fullscreen);
+        add(ID_FULL, T(L"全螢幕") + keys_of(ACT_FULLSCREEN), g_conf.fullscreen);
         line();
-        add(ID_WIDE, L"畫面比例 16:9（兩側補上場景）", g_conf.wide == 1, true);
-        add(ID_NARROW, L"畫面比例 4:3（原版）", g_conf.wide == 0, true);
+        add(ID_WIDE, T(L"畫面比例 16:9（兩側補上場景）"), g_conf.wide == 1, true);
+        add(ID_NARROW, T(L"畫面比例 4:3（原版）"), g_conf.wide == 0, true);
         line();
         for (int v = 1; v <= 8; ++v) {
-            swprintf(s, 128, L"視窗 %d × %d", window_w(v), 240 * v);
+            swprintf(s, 128, T(L"視窗 %d × %d"), window_w(v), 240 * v);
             add(ID_WINDOW + v, s, !g_conf.fullscreen && g_conf.window == v, true);
         }
         line();
-        for (int v = 0; v <= 8; v = v < 4 ? v + 1 : v + 2) add(ID_DETAIL + v, L"內部解析度：" + detail_name(v), g_conf.detail == v, true);
+        for (int v = 0; v <= 8; v = v < 4 ? v + 1 : v + 2) add(ID_DETAIL + v, T(L"內部解析度：") + detail_name(v), g_conf.detail == v, true);
         line();
-        add(ID_SMOOTH, L"濾鏡：柔化", g_conf.filter == 1, true);
-        add(ID_SHARP, L"濾鏡：清晰點陣", g_conf.filter == 0, true);
+        add(ID_SMOOTH, T(L"濾鏡：柔化"), g_conf.filter == 1, true);
+        add(ID_SHARP, T(L"濾鏡：清晰點陣"), g_conf.filter == 0, true);
         line();
-        add(ID_WATER, L"水面修正（船底沉入水中）", g_conf.water == 1);
-        if (faces_there()) add(ID_FACES, L"光轉頭像用特典光碟重繪版", g_conf.faces == 1);
+        add(ID_WATER, T(L"水面修正（船底沉入水中）"), g_conf.water == 1);
+        if (faces_there()) add(ID_FACES, T(L"光轉頭像用特典光碟重繪版"), g_conf.faces == 1);
         break;
     case 3:
         for (int v = 100; v >= 0; v -= 10) {
-            swprintf(s, 128, v ? L"%d%%" : L"靜音", v);
+            swprintf(s, 128, v ? L"%d%%" : T(L"靜音"), v);
             add(ID_VOLUME + v, s, (g_conf.volume + 5) / 10 * 10 == v, true);
         }
         break;
     case 4:
-        add(ID_KEYS, L"按鍵設定…（鍵盤與 Xbox 手把）");
-        add(ID_KEYS_DEFAULT, L"恢復預設按鍵");
+        add(ID_KEYS, T(L"按鍵設定…（鍵盤與 Xbox 手把）"));
+        add(ID_KEYS_DEFAULT, T(L"恢復預設按鍵"));
         line();
         for (int v = 10; v <= 60; v += 10) {
-            swprintf(s, 128, L"搖桿推超過 %d%% 才動", v);
+            swprintf(s, 128, T(L"搖桿推超過 %d%% 才動"), v);
             add(ID_DEAD + v, s, (g_conf.deadzone + 5) / 10 * 10 == v, true);
         }
         line();
-        swprintf(s, 128, input_pad_count() ? L"Xbox 手把：已連接 %d 支" : L"Xbox 手把：未連接", input_pad_count());
+        swprintf(s, 128, input_pad_count() ? T(L"Xbox 手把：已連接 %d 支") : T(L"Xbox 手把：未連接"), input_pad_count());
         add(ID_NONE, s);
-        for (int a = 0; a <= ACT_START; ++a) add(ID_NONE, kActionName[a] + keys_of(a));
+        for (int a = 0; a <= ACT_START; ++a) add(ID_NONE, T(kActionName[a]) + keys_of(a));
         break;
     case 5:
-        add(ID_CHINESE, L"繁體中文", g_sf3_lang == 1, true);
-        add(ID_JAPANESE, L"日文（原版）", g_sf3_lang == 0, true);
+        add(ID_CHINESE, T(L"繁體中文"), g_sf3_lang == 1, true);
+        add(ID_JAPANESE, T(L"日文（原版）"), g_sf3_lang == 0, true);
         line();
         for (int k = 0; k < (int)std::size(kFonts); ++k)
-            if (!k || font_there(kFonts[k].face)) add(ID_FONT + k, L"中文字型：" + std::wstring(kFonts[k].name), g_conf.font == kFonts[k].face, true);
+            if (!k || font_there(kFonts[k].face)) add(ID_FONT + k, T(L"中文字型：") + std::wstring(T(kFonts[k].name)), g_conf.font == kFonts[k].face, true);
         {
             bool other = std::none_of(std::begin(kFonts), std::end(kFonts), [](auto& k) { return g_conf.font == k.face; });
-            add(ID_FONT_OTHER, other ? L"電腦中的其他字型：" + font_name(g_conf.font) + L"…" : L"電腦中的其他字型…", other, true);
+            add(ID_FONT_OTHER, other ? T(L"電腦中的其他字型：") + font_name(g_conf.font) + L"…" : T(L"電腦中的其他字型…"), other, true);
         }
-        add(ID_BOLD, L"字型加粗", g_conf.bold == 1);
+        add(ID_BOLD, T(L"字型加粗"), g_conf.bold == 1);
         line();
-        add(ID_NONE, L"人名與存檔兩種語言通用，隨時可以切換");
+        add(ID_NONE, T(L"人名與存檔兩種語言通用，隨時可以切換"));
+        line();
+        add(ID_UI_CHINESE, T(L"選單與視窗：") + std::wstring(L"繁體中文"), !g_ui, true);          // each in its own language, for whoever cannot read the other
+        add(ID_UI_JAPANESE, T(L"選單與視窗：") + std::wstring(L"日本語"), g_ui, true);
         break;
     case 6:
-        add(ID_PARTY, L"角色資料…（能力、裝備、魔法、熟練度、友情）");
-        add(ID_TUNE, L"調整數值與難度…");
+        add(ID_PARTY, T(L"角色資料…（能力、裝備、魔法、熟練度、友情）"));
+        add(ID_TUNE, T(L"調整數值與難度…"));
         line();
-        for (int v : {100, 150, 200, 300}) add(ID_EXP + v, L"經驗值 " + (v == 100 ? L"1×（原版）" : times(v)), g_tune.exp == v, true);
+        for (int v : {100, 150, 200, 300}) add(ID_EXP + v, T(L"經驗值 ") + (v == 100 ? T(L"1×（原版）") : times(v)), g_tune.exp == v, true);
         line();
-        for (int v : {100, 150, 200, 300}) add(ID_GOLD + v, L"金錢 " + (v == 100 ? L"1×（原版）" : times(v)), g_tune.gold == v, true);
+        for (int v : {100, 150, 200, 300}) add(ID_GOLD + v, T(L"金錢 ") + (v == 100 ? T(L"1×（原版）") : times(v)), g_tune.gold == v, true);
         line();
-        for (int v : {1, 2, 3}) add(ID_FRIENDS + v, L"好感度 " + std::to_wstring(v) + (v == 1 ? L"×（原版）" : L"×"), g_tune.friends == v, true);
-        add(ID_KEEP, L"摯友判定失敗不扣好感度", g_tune.keep);
+        for (int v : {1, 2, 3}) add(ID_FRIENDS + v, T(L"好感度 ") + std::to_wstring(v) + (v == 1 ? T(L"×（原版）") : L"×"), g_tune.friends == v, true);
+        add(ID_KEEP, T(L"摯友判定失敗不扣好感度"), g_tune.keep);
         line();
-        add(ID_GROWTH, L"升級成長每次都是最大值", g_tune.growth);
-        add(ID_FIX, L"修正原版成長資料錯誤（加洛修、巴納德）", g_tune.fix);
-        if (g_sf3_scenario == 2) add(ID_BLOOD, L"隱藏挑戰：神殿戰可以與血雨部隊為敵", g_tune.blood);
+        add(ID_GROWTH, T(L"升級成長每次都是最大值"), g_tune.growth);
+        add(ID_FIX, T(L"修正原版成長資料錯誤（加洛修、巴納德）"), g_tune.fix);
+        if (g_sf3_scenario == 2) add(ID_BLOOD, T(L"隱藏挑戰：神殿戰可以與血雨部隊為敵"), g_tune.blood);
         line();
-        add(ID_BACKUPS, L"開啟存檔備份資料夾");
+        add(ID_BACKUPS, T(L"開啟存檔備份資料夾"));
         break;
     }
 }
@@ -615,7 +619,7 @@ static void bar_make() {
     for (int i = 0; i < kBars; ++i) {
         HMENU m = CreatePopupMenu();
         bar_fill(m, i);
-        AppendMenuW(g_bar, MF_POPUP, (UINT_PTR)m, kBarName[i]);
+        AppendMenuW(g_bar, MF_POPUP, (UINT_PTR)m, T(kBarName[i]));
     }
 }
 static std::string pick_disc();
@@ -629,7 +633,7 @@ static void bar_command(int id) {
         int v = id - ID_SPEED;
         g_conf.speed_on = v > 100;
         if (v > 100) g_conf.speed = v;
-        osd(v > 100 ? L"倍速 " + times(v) : L"原速");
+        osd(v > 100 ? T(L"倍速 ") + times(v) : T(L"原速"));
     } else if (id >= ID_WINDOW && id <= ID_WINDOW + 8) {
         if (g_conf.fullscreen) set_fullscreen(false);
         g_conf.window = id - ID_WINDOW;
@@ -652,7 +656,7 @@ static void bar_command(int id) {
     }
     case ID_DISC: {
         std::string c = pick_disc();
-        if (!c.empty()) { g_conf.disc = c; osd(L"下次啟動時使用新的映像"); }
+        if (!c.empty()) { g_conf.disc = c; osd(T(L"下次啟動時使用新的映像")); }
         break;
     }
     case ID_QUIT: g_quit = true; break;
@@ -666,11 +670,16 @@ static void bar_command(int id) {
     case ID_WIDE: if (!g_conf.wide) wide_toggle(); break;
     case ID_NARROW: if (g_conf.wide) wide_toggle(); break;
     case ID_JAPANESE: case ID_CHINESE: lang_set(id == ID_CHINESE); break;
+    case ID_UI_CHINESE: case ID_UI_JAPANESE:
+        g_ui = g_conf.ui = id == ID_UI_JAPANESE;
+        for (int i = 0; i < kBars; ++i) ModifyMenuW(g_bar, (UINT)i, MF_BYPOSITION | MF_POPUP, (UINT_PTR)GetSubMenu(g_bar, i), T(kBarName[i]));
+        DrawMenuBar(g_wnd);
+        break;
     case ID_BOLD: g_conf.bold ^= 1; break;
     case ID_FONT_OTHER: font_pick(); break;
-    case ID_FACES: g_sf3_faces = g_conf.faces ^= 1; osd(L"之後讀取的頭像會用" + std::wstring(g_conf.faces ? L"特典重繪版" : L"原版")); break;
-    case ID_SMOOTH_CPU: g_conf.smooth ^= 1; osd(g_conf.smooth ? L"減少停頓：開" : L"減少停頓：關"); break;
-    case ID_WATER: g_conf.water ^= 1; osd(g_conf.water ? L"水面修正：開" : L"水面修正：關"); break;
+    case ID_FACES: g_sf3_faces = g_conf.faces ^= 1; osd(T(L"之後讀取的頭像會用") + std::wstring(g_conf.faces ? T(L"特典重繪版") : T(L"原版"))); break;
+    case ID_SMOOTH_CPU: g_conf.smooth ^= 1; osd(g_conf.smooth ? T(L"減少停頓：開") : T(L"減少停頓：關")); break;
+    case ID_WATER: g_conf.water ^= 1; osd(g_conf.water ? T(L"水面修正：開") : T(L"水面修正：關")); break;
     case ID_KEYS: menu_set(true); g_page = P_KEYS; g_row = g_col = 0; g_capture = false; break;
     case ID_TUNE: menu_set(true); g_page = P_TUNE; g_row = 0; g_capture = false; break;
     case ID_PARTY: party_open(!g_menu_open); break;
@@ -679,7 +688,7 @@ static void bar_command(int id) {
     case ID_FIX: tune_change(T_FIX, 1, 0); break;
     case ID_BLOOD: tune_change(T_BLOOD, 1, 0); break;
     case ID_BACKUPS: tune_change(T_BACKUPS, 1, 0); break;
-    case ID_KEYS_DEFAULT: g_conf.default_keys(); osd(L"已恢復預設按鍵"); break;
+    case ID_KEYS_DEFAULT: g_conf.default_keys(); osd(T(L"已恢復預設按鍵")); break;
     }
     if (!g_menu_open) config_save();
 }
@@ -867,7 +876,7 @@ static bool window_open() {
     if (!d3d_open()) return false;
     ShowWindow(g_wnd, SW_SHOW);
     if (full) set_fullscreen(true);
-    osd(L"選單：" + key_name(g_conf.key[ACT_MENU][0]) + L" 或手把 " + pad_name(g_conf.pad[ACT_MENU][0]));
+    osd(T(L"選單：") + key_name(g_conf.key[ACT_MENU][0]) + T(L" 或手把 ") + pad_name(g_conf.pad[ACT_MENU][0]));
     g_osd_until += 2500;
     return true;
 }
@@ -890,7 +899,7 @@ static void window_thread() {
             wchar_t s[300], gpu[200];
             MultiByteToWideChar(CP_UTF8, 0, g_gpu_name.c_str(), -1, gpu, 200);
             int n = input_pad_count();
-            if (n) swprintf(s, 300, L"%ls　Xbox 手把：%d 支", gpu, n); else swprintf(s, 300, L"%ls　Xbox 手把：未連接", gpu);
+            if (n) swprintf(s, 300, T(L"%ls　Xbox 手把：%d 支"), gpu, n); else swprintf(s, 300, T(L"%ls　Xbox 手把：未連接"), gpu);
             g_status = s;
         }
         bool fresh = false;
@@ -939,11 +948,11 @@ static std::string pick_disc() {
     std::string out;
     ComPtr<IFileOpenDialog> d;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&d)))) return out;
-    COMDLG_FILTERSPEC s{L"光碟映像（*.cue）", L"*.cue"};
+    COMDLG_FILTERSPEC s{T(L"光碟映像（*.cue）"), L"*.cue"};
     d->SetFileTypes(1, &s);
     wchar_t t[300], n[200];
     MultiByteToWideChar(CP_UTF8, 0, g_sf3_title, -1, n, 200);
-    swprintf(t, 300, L"選擇你自己的光碟映像：%ls", n);
+    swprintf(t, 300, T(L"選擇你自己的光碟映像：%ls"), n);
     d->SetTitle(t);
     ComPtr<IShellItem> i;
     PWSTR p;
@@ -976,7 +985,7 @@ bool host_launch(SaturnConfig& cfg) {
         if (!cue.empty()) {
             wchar_t s[400], n[200];
             MultiByteToWideChar(CP_UTF8, 0, g_sf3_title, -1, n, 200);
-            swprintf(s, 400, L"找不到這個映像檔，或它不是這個版本需要的光碟：\n%ls", n);
+            swprintf(s, 400, T(L"找不到這個映像檔，或它不是這個版本需要的光碟：\n%ls"), n);
             MessageBoxW(nullptr, s, L"SF3-PC-Origin", MB_OK | MB_ICONINFORMATION);
         }
         cue = pick_disc();
@@ -994,7 +1003,7 @@ void host_fatal(const char* what) {
     if (g_cfg.headless) return;
     wchar_t s[1200], w[1000];
     MultiByteToWideChar(CP_UTF8, 0, what, -1, w, 1000);
-    swprintf(s, 1200, L"遊戲停止執行。\n\n%ls\n\n詳細紀錄在程式資料夾的 logs。", w);
+    swprintf(s, 1200, T(L"遊戲停止執行。\n\n%ls\n\n詳細紀錄在程式資料夾的 logs。"), T(w));
     MessageBoxW(g_wnd, s, L"SF3-PC-Origin", MB_OK | MB_ICONERROR | MB_TOPMOST);
 }
 

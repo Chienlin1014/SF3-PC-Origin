@@ -20,6 +20,7 @@ length = (word & 31) + 2 words; distance 0 ends the image.  The Premium Disc kee
 """
 import hashlib
 import struct
+from say import say
 
 FACE32_WORDS = 512                              # 32 x 32 pixels, two per word
 
@@ -101,7 +102,7 @@ def read32(data):
         px = unpack32(data, o, ends[o])
         if px is None:
             if ends[o] - o < 0x400:
-                raise PortraitError('小頭像資料無法解讀')
+                raise PortraitError(say('小頭像資料無法解讀', '小さい顔グラフィックのデータを解読できません'))
             px = data[o:o + 0x400]                     # stored uncompressed
         imgs[slot] = (o, ends[o], px)
     return table, pal, imgs
@@ -154,7 +155,7 @@ def build(op, read_sc3, read_pd):
     src = {f: read_pd(f) for f in op['src_sha1']}
     bad = [f for f, h in op['src_sha1'].items() if sha1(src[f]) != h]
     if bad:
-        raise PortraitError('特典光碟的頭像檔和預期不同（%s），請使用未經修改的特典光碟映像' % ', '.join(bad))
+        raise PortraitError(say('特典光碟的頭像檔和預期不同（%s），請使用未經修改的特典光碟映像', 'プレミアムディスクの顔グラフィックが想定と異なります（%s）。変更していないイメージをお使いください') % ', '.join(bad))
     out = {}
     s32 = src[op['face32_src']]
     for f in op['dst_sha1']:
@@ -162,7 +163,7 @@ def build(op, read_sc3, read_pd):
         if sha1(cur) == op['out_sha1'][f]:
             continue                                   # already done
         if sha1(cur) != op['dst_sha1'][f]:
-            raise PortraitError('第三部的 %s 不是可辨識的版本' % f)
+            raise PortraitError(say('第三部的 %s 不是可辨識的版本', 'シナリオ3の %s は対応していない版です') % f)
         if f in op['face64']:
             b = bytearray(cur)
             for k in op['face64'][f]:
@@ -173,6 +174,6 @@ def build(op, read_sc3, read_pd):
         else:
             new = src[f]                               # KAO: whole file
         if sha1(new) != op['out_sha1'][f]:
-            raise PortraitError('%s 換頭像後的結果和預期不同' % f)
+            raise PortraitError(say('%s 換頭像後的結果和預期不同', '%s の顔グラフィックを入れ替えた結果が想定と異なります') % f)
         out[f] = new
     return out

@@ -26,6 +26,7 @@ struct Config {
     int smooth = 1;                 // fewer pauses: the CPU quicker than the Saturn's in the game's own scenes
     int faces = 1;                  // scenario 3's redrawn portraits, when they have been made from the Premium Disc
     int lang = 1;                   // the text: 0 the disc's, 1 the translation
+    int ui = 0;                     // our own windows: 0 Chinese, 1 Japanese (ui.h): Japanese only once the player has chosen it
     std::string font = "Microsoft JhengHei";      // of the translation; empty: pixel characters like the original's
     int bold = 0;                   // that font a little heavier
     int filter = 1;                 // 0 sharp dots, 1 smooth

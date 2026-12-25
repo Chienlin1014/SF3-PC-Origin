@@ -8,9 +8,11 @@
 #include "sf3.h"
 #include "tune.h"
 #include "text.h"
+#include "ui.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <sstream>
 
 Tune g_tune;
@@ -226,6 +228,14 @@ void party_restore(const std::vector<uint8_t>& b) {
 
 std::wstring game_name(int of, int n) {         // the number of the message of each list's number 0
     static const uint32_t from[4][5] = {{0x348, 0x314, 0x4D5, 0x19A, 0x6EB}, {0x4FB, 0x4BE, 0x6B9, 0x19F, 0x782}, {0x51C, 0x4D2, 0x71B, 0x19F, 0x81B}, {0x40D, 0x3C0, 0x60C, 0x19F, 0x70C}};
-    std::wstring s = lang_message(from[g_sf3_scenario - 1][of] + (uint32_t)n);
+    const uint32_t first = from[g_sf3_scenario - 1][of];
+    if (g_ui) {
+        static std::map<uint32_t, std::wstring> had;
+        if (const auto at = had.find(first + n); at != had.end()) return at->second;
+        std::wstring s = disc_message(first + n);
+        if (s.find_first_not_of(L'?') == s.npos || s == L"未設定" || s == L"未定義" || s == L"Reserve") s.clear();
+        return had[first + n] = s;
+    }
+    std::wstring s = lang_message(first + (uint32_t)n);
     return s == L"？" || s == L"？？？" || s == L"未設定" || s == L"未定義" || s == L"Reserve" ? L"" : s;
 }

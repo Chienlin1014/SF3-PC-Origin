@@ -22,7 +22,7 @@ enum { FIRST = 0x80, SIX = 6, KING = FIRST + 2 };                               
 enum { FLAG_ASKED = 0x2C8, FLAG_FOES = 0x2C9, FLAG_SAID = 0x2CA, FLAG_ANGRY = 0x202 };     // the last one is the scene's: they have already turned on the player
 enum { TALK_ASK = 0x7F00, TALK_YES, TALK_NO, TALK_GONE };                       // numbers no message of the disc has
 enum { RING = 0xC4 };
-const char* const kBloodTalk[3 + SIX] = {
+const char* const kBloodTalk[2][3 + SIX] = {{
     "看來你們不服氣啊，{11:15}軍。{3}想在這裡與我們血雨部隊為敵嗎？{1E}",
     "有意思……{5}{3}那就讓你們見識一下，{3}血雨部隊真正的實力！{2}",
     "哼，算你們識相。{5}{3}別妨礙我們的任務，{3}否則格殺勿論。{2}",
@@ -31,7 +31,16 @@ const char* const kBloodTalk[3 + SIX] = {
     "竟然能把我逼到這種地步……{5}{3}這枚戒指就留給你們，{3}下次絕不留情。{2}",
     "唔……任務失敗……{5}{3}先行撤離戰線。{2}",
     "呵……{5}真是漂亮的一擊。{3}這對羽翼就送給你們，{5}後會有期。{2}",
-    "連我都擋不住……{5}{3}你們……{5}很強。{2}"};
+    "連我都擋不住……{5}{3}你們……{5}很強。{2}"}, {
+    "不服そうだな {11:15}軍・・・{3}我らレインブラッドと戦うつもりか?{1E}",
+    "面白い・・・{5}{3}ならば見せてやろう{3}レインブラッドの 真の力を!{2}",
+    "ふん {5}賢明な判断だ・・・{5}{3}我らの任務の邪魔をするな{3}さもなくば 命はないと思え。{2}",
+    "神よ・・・我を見捨てたもうか・・・{5}{3}ここは退くとしよう。{2}",
+    "おのれ・・・{5}この借りは{3}必ず返させてもらう!{2}",
+    "ここまで追い詰められるとは・・・{5}{3}この指輪は くれてやろう{3}だが 次は容赦せぬぞ。{2}",
+    "くっ・・・任務は失敗か・・・{5}{3}戦線を離脱する。{2}",
+    "フッ・・・{5}見事な一撃だ{3}この翼は くれてやる{5} また会おう。{2}",
+    "この私が 止められぬとは・・・{5}{3}お前たち・・・{5}強いな。{2}"}};
 int blood_talk(uint32_t msg) { return msg >= TALK_ASK && msg < TALK_ASK + 3 + SIX ? (int)(msg - TALK_ASK) : -1; }
 
 struct Foe {
@@ -160,7 +169,7 @@ bool blood_enter(SH2Context& c, uint32_t at) {      // before the instruction at
         if (foes()) { dress(); set_off(); }
         if (flag(FLAG_ASKED)) return false;
         flag_set(FLAG_ASKED, true);
-        if (!g_tune.blood || !g_sf3_lang || ld8(foe(KING - FIRST) + 0x78) != 0xAEu) return false;
+        if (!g_tune.blood || !lang_there() || ld8(foe(KING - FIRST) + 0x78) != 0xAEu) return false;
         return call(c, TALK_BEGIN, BEGUN);
     case 0x0B000002u:                               // someone has acted
         return foes() && gone() >= 0 && call(c, TALK_BEGIN, GONE_SAY);
