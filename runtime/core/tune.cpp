@@ -89,6 +89,16 @@ bool tune_hook(SH2Context& c, uint32_t at) {
     return false;
 }
 
+// How strong the enemies are is kept in two flags. The game's own options (X018) write and read 0x11C as 1 and 0x11D as 2, so its names
+// go standard, stronger, very strong, perverse; but X012, which sets a battle up and chooses what the enemies do, takes 0x11D as 1 and 0x11C as 2,
+// and what the second name gives (attack +50%, defence +25%) is more than the third (attack +25%). This is so on all four discs. X012 asks
+// for the two nowhere else, so it is given the other one of them: nothing is written, and what is kept means the same to everybody.
+void tune_flag(SH2Context& c) {
+    if (!g_tune.fix || (c.r[4] | 1) != 0x11D) return;
+    const char* m = sh2_loaded_name(c.pr);
+    if (m && !std::strcmp(m, "X012")) c.r[4] ^= 1;
+}
+
 // ---- the party ------------------------------------------------------------------------------------------------
 // X002 stays in memory all through the game, and what follows it is what a save holds.
 static const uint32_t kUnits = sf3_at(0x06033BE0u), kFlags = sf3_at(0x06030FA0u), kGold = sf3_at(0x06030C5Cu), kUnitSize = 0xB0, kEnemies = kFlags + 0x23;

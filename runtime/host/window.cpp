@@ -619,7 +619,7 @@ static void bar_fill(HMENU m, int which) {
         for (int v : {1, 2, 3}) add(ID_SKILL + v, T(L"武器熟練度 ") + std::to_wstring(v) + (v == 1 ? T(L"×（原版）") : L"×"), g_tune.skill == v, true);
         line();
         add(ID_GROWTH, T(L"升級成長每次都是最大值"), g_tune.growth);
-        add(ID_FIX, T(L"修正原版成長資料錯誤（加洛修、巴納德）"), g_tune.fix);
+        add(ID_FIX, T(L"修正原版資料錯誤（加洛修、巴納德的成長，敵人強度的順序）"), g_tune.fix);
         if (g_sf3_scenario == 2) add(ID_BLOOD, T(L"隱藏挑戰：神殿戰可以與血雨部隊為敵"), g_tune.blood);
         line();
         add(ID_BACKUPS, T(L"開啟存檔備份資料夾"));

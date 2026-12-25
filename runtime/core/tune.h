@@ -12,12 +12,13 @@ struct Tune {                   // as the disc has it; the window takes the play
     int keep = 0;               // 1: a failed roll at the highest friendship takes nothing away
     int growth = 0;             // 1: a level gives the most the original could roll
     int blood = 0;              // 1: scenario 2's temple battle asks whether the Blood Rain force are enemies (blood.cpp)
-    int fix = 0;                // 1: the wrong numbers in Garosh's and Bernard's growth are put right
+    int fix = 0;                // 1: the wrong numbers in Garosh's and Bernard's growth are put right, and the order of the enemies' strengths
 };
 extern Tune g_tune;
 bool tune_set(const std::string& list);         // "exp=200,growth=1"; false: something in it is unknown
 std::string tune_text();                        // the same, of all there is
 bool tune_hook(SH2Context& c, uint32_t at);
+void tune_flag(SH2Context& c);                  // a program asks whether the flag in r4 is set
 bool blood_enter(SH2Context& c, uint32_t at);   // blood.cpp: before the instruction, as sh2_enter
 bool blood_hook(SH2Context& c, uint32_t at);    // after it, as sh2_hook
 bool blood_step(SH2Context& c);                 // true: c.pc was one of our own places, and is not now

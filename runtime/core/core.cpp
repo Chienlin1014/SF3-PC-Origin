@@ -390,6 +390,8 @@ void sf3_state_point(SH2Context& c);
 static const char* const g_calls_to = std::getenv("SF3_CALLS");
 static std::map<std::pair<uint32_t, uint32_t>, uint32_t> g_calls;
 
+static const uint32_t g_ask = sf3_at(0x0602A084u) + 0x0C;           // X002's service that says whether a flag is set
+
 // ---- the dispatcher -----------------------------------------------------------------------------------
 void sh2_run(SH2Context& c) {
     setup();
@@ -406,7 +408,7 @@ void sh2_run(SH2Context& c) {
             continue;
         }
         if (SH2_UNLIKELY(pc == g_boot) && !first && c.cpu == 0) sh2_program_start(c, pc);
-        if (c.cpu == 0) { g_trail[g_trail_n & 63][0] = pc; g_trail[g_trail_n++ & 63][1] = c.pr; if (SH2_UNLIKELY(g_sh2_state_due)) sf3_state_point(c); if (SH2_UNLIKELY(g_calls_to != nullptr)) ++g_calls[{pc, c.pr}]; }
+        if (c.cpu == 0) { g_trail[g_trail_n & 63][0] = pc; g_trail[g_trail_n++ & 63][1] = c.pr; if (SH2_UNLIKELY(g_sh2_state_due)) sf3_state_point(c); if (SH2_UNLIKELY(g_calls_to != nullptr)) ++g_calls[{pc, c.pr}]; if (SH2_UNLIKELY(pc == g_ask)) tune_flag(c); }
         else {
             g_slave_at = pc;
             g_slave_plain = g_sh2_interp_only || std::find(g_wait.begin(), g_wait.end(), pc) != g_wait.end();

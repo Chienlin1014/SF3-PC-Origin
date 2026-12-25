@@ -45,7 +45,7 @@ static bool backup() {                              // false: it could not be ma
 bool tune_backup() { return backup(); }
 
 // ---- the page ----------------------------------------------------------------------------------------------------
-static const wchar_t* const kName[T_ROWS] = {L"戰鬥獲得的經驗值", L"戰鬥獲得的金錢", L"同伴好感度增加", L"武器熟練度增加", L"摯友判定失敗時", L"升級時的能力成長", L"原版成長資料錯誤", L"隱藏挑戰：血雨部隊",
+static const wchar_t* const kName[T_ROWS] = {L"戰鬥獲得的經驗值", L"戰鬥獲得的金錢", L"同伴好感度增加", L"武器熟練度增加", L"摯友判定失敗時", L"升級時的能力成長", L"原版資料錯誤", L"隱藏挑戰：血雨部隊",
                                              L"敵人的強度", L"持有金錢", L"角色能力…", L"倍率與成長恢復原版", L"開啟存檔備份資料夾", L"返回"};
 const wchar_t* tune_name(int r) { return T(kName[r]); }
 static const wchar_t* const kNoGame = L"（進入遊戲後才能調整）";
@@ -77,12 +77,13 @@ std::wstring tune_foot(int r) {
     case T_FRIENDS: return T(L"回復、輔助同伴，或接連攻擊同一個敵人時");
     case T_SKILL: return T(L"上限和原版一樣：轉職前 150 點，轉職後約 1000 點");
     case T_GROWTH: return T(L"最大值是原版擲骰能得到的最好結果");
-    case T_FIX: return T(L"加洛修 20～29 級升級會扣 HP、巴納德轉職後速度多 1");
+    case T_FIX: return T(L"加洛修與巴納德的成長、敵人「較強」反而比「非常強」更強");
     case T_BLOOD: return T(L"神殿戰開場會問要不要與血雨部隊為敵，選「否」就和原版一樣");
-    case T_ENEMIES: {                               // measured: the game's second and third are not in order of strength
-        const wchar_t* const what[4] = {T(L"原本的敵人"), T(L"攻擊 +50%、防禦 +25%"), T(L"攻擊 +25%"), T(L"攻擊 +50%、防禦 +50%")};
+    case T_ENEMIES: {                               // the original has the second and the third the wrong way round (tune_flag)
+        const wchar_t* const what[4] = {T(L"原本的敵人"), T(L"攻擊 +25%"), T(L"攻擊 +50%、防禦 +25%"), T(L"攻擊 +50%、防禦 +50%")};
         Hold h;
-        return h.ok && !party().empty() ? std::wstring(what[party_enemies()]) + T(L"（下一場戰鬥開始有效）") : T(L"下一場戰鬥開始有效");
+        const int v = h.ok ? party_enemies() : 0;
+        return h.ok && !party().empty() ? std::wstring(what[g_tune.fix || v % 3 == 0 ? v : 3 - v]) + T(L"（下一場戰鬥開始有效）") : T(L"下一場戰鬥開始有效");
     }
     case T_MONEY: case T_UNITS: return T(L"改的是目前進度，存檔後才會寫進存檔");
     case T_BACKUPS: return T(L"還原：結束遊戲後，把備份的檔案複製回 saves");
