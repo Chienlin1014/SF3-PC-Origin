@@ -231,6 +231,20 @@ void compute_lfo(Slot& s) {
 // blow, a click. What it was at dies away within about a millisecond instead, in the mix alone.
 struct Tail { float last = 0, carry = 0; bool on = false, keyed = false, other = false, still = false; } g_tail[32];
 
+// SF3-PC-Origin: scenario 3 makes the sea out of noise: a short sample whose pitch and loudness both jump about at random as far as
+// they can, swelling slowly. Played as it is that is a hiss with nothing of water in it. A wave is dull while it is far and brightens as
+// it breaks, so for the mix it goes through two low-passes that open with its envelope; and its noise is a new number for every sample,
+// where the table above goes round seven times a second. Nothing else was met that is of this kind: the first seconds of every scene, and the spells.
+struct Sea { float a = 0, b = 0; } g_sea[32];
+bool is_sea(const Slot& s) { return (s.r[9] & 0x3FF) == 0x3FF && s.lpctl() == 3 && s.ar_r() <= 8; }
+float sea(int i, float x, float eg) {
+    const float w = 6.2831853f * (250 + 2200 * eg) / 44100, k = w / (1 + w);
+    Sea& f = g_sea[i];
+    f.a += k * (x - f.a);
+    f.b += k * (f.a - f.b);
+    return f.b * 4;                              // about as loud as before
+}
+
 void key_on(Slot& s) {
     g_tail[&s - g_slot].keyed = true;
     g_tail[&s - g_slot].still = false;
@@ -282,6 +296,8 @@ float eg_step(Slot& s) {
     return g_eg_gain[s.eg_vol >> kEgShift];
 }
 
+uint32_t noise() { return g_noise = g_noise * 1103515245u + 12345u; }
+
 int lfo_next(Lfo& l, bool reset) {
     if (reset) l.phase = 0;
     else l.phase += l.step;
@@ -290,8 +306,7 @@ int lfo_next(Lfo& l, bool reset) {
 
 int32_t read_sample(const Slot& s, int64_t idx) {
     if (s.ssctl() == 1) {                       // noise
-        g_noise = g_noise * 1103515245u + 12345u;
-        return (int16_t)(g_noise >> 16);
+        return (int16_t)(noise() >> 16);
     }
     if (s.ssctl() != 0) return 0;
     int32_t v;
@@ -321,7 +336,10 @@ int32_t slot_sample(Slot& s, float& fine) {
     fine = (float)a + (float)(b - a) * ((float)frac / (float)(1 << kShift));
 
     int64_t step = step_of(s);
-    if (s.plfos()) step = step * s.plfo.scale[lfo_next(s.plfo, s.lfore()) + 128] / 256;
+    if (s.plfos()) {
+        const int p = lfo_next(s.plfo, s.lfore());
+        step = step * s.plfo.scale[(is_sea(s) ? 127 - (int)(noise() >> 16 & 0xFF) : p) + 128] / 256;
+    }
     s.pos += s.backwards ? -step : step;
     if (!s.backwards && s.pos >= lsa && s.lpslnk() && s.eg_state == EG_ATTACK) leave_attack(s, EG_DECAY1);
     switch (s.lpctl()) {
@@ -342,12 +360,14 @@ int32_t slot_sample(Slot& s, float& fine) {
     }
     if (s.sdir()) return v;                     // direct: no envelope, no LFO
     if (s.alfos()) {
-        int k = s.alfo.scale[lfo_next(s.alfo, s.lfore())];
+        const int p = lfo_next(s.alfo, s.lfore());
+        const int k = s.alfo.scale[is_sea(s) ? (int)(noise() >> 16 & 0xFF) : p];
         v = v * k / 256;
         fine = fine * (float)k / 256.0f;
     }
     float eg = eg_step(s);
     fine *= eg;
+    if (is_sea(s)) fine = sea((int)(&s - g_slot), fine, eg);
     return (int32_t)(v * eg);
 }
 
@@ -550,10 +570,10 @@ void write16(uint32_t off, uint16_t v, uint16_t mask) {
                 if (kb && !t.keyed) {
                     key_on(t);
                     sat_trace("SCSP key on %2d: SA %05X LSA %04X LEA %04X LP %d %s OCT %d FNS %03X TL %02X DISDL %d DIPAN %02X "
-                              "IMXL %d ISEL %d EFSDL %d EFPAN %02X AR %d D1R %d D2R %d RR %d DL %d MDL %d", (int)(&t - g_slot),
+                              "IMXL %d ISEL %d EFSDL %d EFPAN %02X AR %d D1R %d D2R %d RR %d DL %d MDL %d LFO %04X", (int)(&t - g_slot),
                               t.sa(), t.lsa(), t.lea(), t.lpctl(), t.pcm8() ? "8" : "16", t.oct(), t.fns(), t.tl(), t.disdl(),
                               t.dipan(), t.imxl(), t.isel(), t.efsdl(), t.efpan(), t.ar_r(), t.d1r_r(), t.d2r_r(), t.rr_r(),
-                              t.dl_r(), t.mdl());
+                              t.dl_r(), t.mdl(), t.r[9]);
                 }
                 else if (!kb && t.keyed) key_off(t);
                 t.keyed = kb;

@@ -39,3 +39,4 @@
 - `machine.cpp`、`main.cpp`：主 CPU 的速度可提高（`sf3_cpu`、`--cpu 百分比`）；`video.cpp`：環境變數 `SF3_FIELDS=檔案` 逐格記下畫面更新與所花時間。
 - `cdblock.cpp`：每個磁區傳完時告知分派核心（`sh2_arrived`），由此知道哪個程式載入到哪裡；`cdrom.cpp`：`cdrom_files` 列出光碟根目錄的檔案位置。
 - `cdrom.cpp`：`cdrom_give_room` 讓光碟上的檔案有更大的空間（位置放在光碟結尾之後），讀取當下可依條件換成另一份內容；`main.cpp`：啟動時載入 `games/*.blood`。
+- `scsp.cpp`：第三部的海浪聲（音高與音量都隨雜訊大幅跳動的那一種音源）改為每個取樣都用新的亂數，並隨浪的起落調整高頻，聽起來是海浪而不是沙沙聲；其他聲音不變。
