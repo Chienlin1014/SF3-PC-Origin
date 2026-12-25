@@ -10,12 +10,19 @@ struct Tune {                   // as the disc has it; the window takes the play
     int friends = 1;            // times the points two allies get for helping each other
     int keep = 0;               // 1: a failed roll at the highest friendship takes nothing away
     int growth = 0;             // 1: a level gives the most the original could roll
+    int blood = 0;              // 1: scenario 2's temple battle asks whether the Blood Rain force are enemies (blood.cpp)
     int fix = 0;                // 1: the wrong numbers in Garosh's and Bernard's growth are put right
 };
 extern Tune g_tune;
 bool tune_set(const std::string& list);         // "exp=200,growth=1"; false: something in it is unknown
 std::string tune_text();                        // the same, of all there is
 bool tune_hook(SH2Context& c, uint32_t at);
+bool blood_enter(SH2Context& c, uint32_t at);   // blood.cpp: before the instruction, as sh2_enter
+bool blood_hook(SH2Context& c, uint32_t at);    // after it, as sh2_hook
+bool blood_step(SH2Context& c);                 // true: c.pc was one of our own places, and is not now
+void blood_load(const std::string& path);       // what converter/blood.py made
+int  blood_talk(uint32_t msg);                  // which of our lines a message's number stands for, or -1
+extern const char* const kBloodTalk[9];
 
 // The party as the game keeps it, which is what it saves. Only while the game does not run.
 enum Stat { S_LEVEL, S_EXP, S_HP_MAX, S_HP, S_MP_MAX, S_MP, S_ATTACK, S_DEFENSE, S_SPEED, S_MOVE, S_LUCK, S_COUNT };

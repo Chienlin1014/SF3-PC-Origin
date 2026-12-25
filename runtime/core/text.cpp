@@ -7,6 +7,7 @@
 #include "saturn.h"
 #include "sf3.h"
 #include "text.h"
+#include "tune.h"
 #include "state.h"
 #include <algorithm>
 #include <cstdio>
@@ -24,6 +25,7 @@ TextGlyph g_text_at[0x80000 / 8];
 using Codes = std::vector<uint16_t>;                            // ends with 0
 struct File { std::string name; uint32_t size, crc; std::unordered_map<uint32_t, Codes> own; };
 static std::unordered_map<uint32_t, Codes> g_common;
+static std::vector<Codes> g_own;                                // the talk that is ours and on no disc (blood.cpp): in Chinese whatever the language
 static std::vector<File> g_files;
 static std::vector<uint16_t> g_chars;                           // code - 0x4000 -> UTF-16
 static std::vector<uint8_t> g_glyphs, g_strings;                // what the game reads at kLangGlyphs and kLangNames
@@ -146,6 +148,7 @@ bool lang_load(const std::string& dir, const std::string& game) {
         g_names[key] = kLangNames + (uint32_t)g_strings.size();
         for (uint16_t c : parse(line.substr(eq + 1), code)) { g_strings.push_back((uint8_t)(c >> 8)); g_strings.push_back((uint8_t)c); }
     }
+    if (g_sf3_scenario == 2) for (const char* t : kBloodTalk) g_own.push_back(parse(t, code));
     // the characters: 12 rows of 16 dots, as the disc's own are (scenario 1 reads an empty one more)
     g_glyphs.assign(g_chars.size() * kRows * 2, 0);
     std::unordered_map<uint16_t, size_t> at;
@@ -203,12 +206,14 @@ static const File* file_now() {
 struct Stream { const uint16_t* p; };                           // null: the disc's own text
 static Stream g_stream[2];                                      // the message being shown; a name or an item inside one
 static const uint16_t kNothing = 0;
+static const uint32_t kAnyTalk = 0x907;                         // what the disc's routine opens while a line of ours is handed out
 static bool g_plain;                                            // the next name is not to be shown but kept: the disc's own, in its one-byte letters
 
 static void start(int which, uint32_t msg) {
     g_stream[which].p = nullptr;
     bool plain = which && g_plain;
     if (which) g_plain = false;
+    if (const int own = blood_talk(msg); own >= 0 && (size_t)own < g_own.size()) { g_stream[which].p = g_own[own].data(); return; }
     if (!g_sf3_lang || plain) return;
     const File* f = file_now();
     if (!f) return;
@@ -239,9 +244,10 @@ void text_state(State& s) {
 
 // Before the instruction at a place listed under "enter" in games/*.json. True: c.pc says where to go on.
 bool sh2_enter(SH2Context& c, uint32_t at) {
+    if (at >> 24 == 0x0B) return blood_enter(c, at);
     if (!lang_there()) return false;
     switch (at) {
-    case 0x060392F0u: start(0, c.r[4]); return false;
+    case 0x060392F0u: start(0, c.r[4]); if (blood_talk(c.r[4]) >= 0) c.r[4] = kAnyTalk; return false;
     case 0x06036974u: g_plain = true; return false;             // other programs' way in: they fill in the names of who joins
     case 0x06039494u: start(1, c.r[4]); return false;
     case 0x060392CCu: return next(c, 0);

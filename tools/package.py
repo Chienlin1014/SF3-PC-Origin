@@ -4,7 +4,7 @@ translation. Nothing of the game: every player's own discs are converted on the 
 import glob, os, py_compile, re, shutil, sys, zipfile
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); os.chdir(R)
 OUT = 'dist/SF3-PC-Origin/'
-CONVERTER = ('convert', 'analyze', 'emit', 'native', 'isa', 'image', 'faces', 'portraits', 'update')
+CONVERTER = ('convert', 'analyze', 'emit', 'native', 'isa', 'image', 'faces', 'blood', 'portraits', 'update')
 LEFT_OUT = {'test', 'idlelib', 'tkinter', 'ensurepip', 'lib2to3', 'turtledemo', 'site-packages', '__pycache__', 'venv', 'pydoc_data', 'curses', 'sqlite3', 'dbm', 'distutils', 'unittest', 'wsgiref', 'xmlrpc', '_pyrepl', 'msilib'}
 PYD = ('_socket', 'select', '_multiprocessing', '_queue', '_overlapped', '_asyncio', '_ctypes', 'unicodedata')
 
@@ -50,7 +50,7 @@ def main():
     m = 'third_party/saturn-recomp/runtime/third_party/musashi/'
     copy(m + 'readme.txt', OUT + 'licenses/musashi.txt'); copy(m + 'softfloat/README.txt', OUT + 'licenses/softfloat.txt')
     for f in glob.glob('docs/licenses/*'): copy(f, OUT + 'licenses/' + os.path.basename(f))
-    bad = [f for f in glob.glob(OUT + '**/*', recursive=True) if f.endswith(('.sf3', '.faces', '.bup', '.bin')) and 'font12' not in f]
+    bad = [f for f in glob.glob(OUT + '**/*', recursive=True) if f.endswith(('.sf3', '.faces', '.blood', '.bup', '.bin')) and 'font12' not in f]
     assert not bad, bad
     n = sum(os.path.getsize(f) for f in glob.glob(OUT + '**/*', recursive=True) if os.path.isfile(f))
     print(OUT, n >> 20, 'MB')

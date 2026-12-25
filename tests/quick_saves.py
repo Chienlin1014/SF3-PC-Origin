@@ -15,5 +15,5 @@ def record():
 s = Game('3', 'h', save=f); time.sleep(1.5); a = saves(); print('at first      ', a)
 key(0x70); time.sleep(.5); record(); b = saves(); print('recorded      ', b)
 key(0x71); time.sleep(2); c = saves(); print('gone back     ', c, 'kept' if c == b != a else 'WRONG')
-time.sleep(1); s.party(121); u.SendMessageW(s.w, 0x10, 0, 0); record(); d = saves(); print('recorded again', d, 'valid', len(d) >= len(b))
+time.sleep(1); s.party(122); u.SendMessageW(s.w, 0x10, 0, 0); record(); d = saves(); print('recorded again', d, 'valid', len(d) >= len(b))
 shot(s.h, R + '/build/play/quicksaves.png'); s.close()

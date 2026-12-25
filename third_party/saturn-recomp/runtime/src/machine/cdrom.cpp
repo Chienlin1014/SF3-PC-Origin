@@ -116,7 +116,21 @@ static bool open_image(const std::string& cue, Image& im) {
     return true;
 }
 
-bool cdrom_open(const std::string& cue) { return open_image(cue, g_disc); }
+// SF3-PC-Origin: files with more room than on the disc. Their places are past the lead-out; what is read there is another
+// content when `other` says so at that moment, and else the disc's own, with nothing behind it.
+struct Roomy { uint32_t fad, sectors, own_fad, own_sectors; std::vector<uint8_t> other; };
+static std::vector<Roomy> g_roomy;
+static bool (*g_roomy_other)();
+void blood_disc();                                  // blood.cpp
+bool cdrom_open(const std::string& cue) {
+    static std::string last;
+    if (cue != last) g_rewritten.clear();           // the window opens it to look, and the machine again
+    last = cue;
+    g_roomy.clear();
+    if (!open_image(cue, g_disc)) return false;
+    blood_disc();
+    return true;
+}
 
 static const CueFile* file_of(const Image& im, uint32_t fad) {
     for (const CueFile& f : im.files)
@@ -278,7 +292,21 @@ bool cdrom_read(uint32_t fad, uint8_t* raw) {
     lang_sector(fad, raw + 16);
     return true;
 }
+static bool read_image(const Image& im, uint32_t fad, uint8_t* raw);
+static bool read_roomy(const Roomy& r, uint32_t fad, uint8_t* raw) {
+    const uint32_t i = fad - r.fad;
+    const bool other = !r.other.empty() && g_roomy_other && g_roomy_other();
+    if (other || i >= r.own_sectors) {
+        if (!read_image(g_disc, r.own_fad, raw)) return false;          // for what is around the data
+        std::memset(raw + 16, 0, 2048);
+        if (other && (size_t)i * 2048 < r.other.size()) std::memcpy(raw + 16, &r.other[(size_t)i * 2048], std::min<size_t>(2048, r.other.size() - (size_t)i * 2048));
+    } else if (!read_image(g_disc, r.own_fad + i, raw)) return false;
+    auto bcd = [](uint32_t v) { return (uint8_t)((v / 10) << 4 | (v % 10)); };
+    raw[12] = bcd(fad / 75 / 60); raw[13] = bcd(fad / 75 % 60); raw[14] = bcd(fad % 75);
+    return true;
+}
 bool cdrom_read_disc(uint32_t fad, uint8_t* raw) {
+    for (const Roomy& r : g_roomy) if (fad - r.fad < r.sectors) return read_roomy(r, fad, raw);
     if (auto it = g_rewritten.find(fad); it != g_rewritten.end()) {
         std::memcpy(raw, it->second.data(), 2352);
         return true;
@@ -407,6 +435,24 @@ bool cdrom_set_size(const char* path, uint32_t size) {
         it = g_rewritten.emplace(r.at_fad, raw).first;
     }
     put_both_endian(it->second.data() + 16 + r.at_off + 10, size);
+    return true;
+}
+
+// The place depends on nothing but the disc and what was given room before, for a saved state remembers it.
+bool cdrom_give_room(const char* path, uint32_t size, std::vector<uint8_t> other, bool (*when)()) {
+    Rec r;
+    if (!find_rec(path, r, [](uint32_t fad, uint8_t* raw) { return read_image(g_disc, fad, raw); }) || size < r.size) return false;
+    const uint32_t at = g_roomy.empty() ? g_disc.leadout + 150 : g_roomy.back().fad + g_roomy.back().sectors;
+    auto it = g_rewritten.find(r.at_fad);
+    if (it == g_rewritten.end()) {
+        std::array<uint8_t, 2352> raw{};
+        read_image(g_disc, r.at_fad, raw.data());
+        it = g_rewritten.emplace(r.at_fad, raw).first;
+    }
+    put_both_endian(it->second.data() + 16 + r.at_off + 2, at - 150);
+    put_both_endian(it->second.data() + 16 + r.at_off + 10, size);
+    g_roomy.push_back({at, (size + 2047) / 2048, 150 + r.lba, (r.size + 2047) / 2048, std::move(other)});
+    g_roomy_other = when;
     return true;
 }
 

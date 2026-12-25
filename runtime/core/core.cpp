@@ -6,6 +6,7 @@
 #include "saturn/sh2.h"
 #include "sf3.h"
 #include "text.h"
+#include "tune.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -374,6 +375,7 @@ void sh2_run(SH2Context& c) {
         uint32_t pc = c.pc;
         if (SH2_UNLIKELY(pc >= 0xFFFFFF00u)) return;            // a return mark of the runtime's
         if (SH2_UNLIKELY(!SH2_IS_WRAM_H(pc) && !SH2_IS_WRAM_L(pc))) {
+            if (c.cpu == 0 && blood_step(c)) continue;                  // a talk of ours, which the game returns into
             uint32_t f = fold(pc);
             if (f != pc) { c.pc = f; continue; }
             sh2_call_unknown(c, pc);

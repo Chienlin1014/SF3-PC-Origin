@@ -23,6 +23,7 @@ static int wide() {
 }
 bool text_hook(SH2Context& c, uint32_t at);          // text.cpp
 void sh2_hook(SH2Context& c, uint32_t at) {
+    if (at >> 24 == 0x0B) { blood_hook(c, at); return; }
     if (text_hook(c, at) || tune_hook(c, at)) return;
     int w = wide();
     if (!w) return;

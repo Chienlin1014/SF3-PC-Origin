@@ -1,7 +1,7 @@
 // SF3-PC-Origin - the menu's pages for the game's numbers. The window draws them; this is what they hold.
 #pragma once
 #include <string>
-enum TuneRow { T_EXP, T_GOLD, T_FRIENDS, T_KEEP, T_GROWTH, T_FIX, T_ENEMIES, T_MONEY, T_UNITS, T_RESET, T_BACKUPS, T_BACK, T_ROWS };
+enum TuneRow { T_EXP, T_GOLD, T_FRIENDS, T_KEEP, T_GROWTH, T_FIX, T_BLOOD, T_ENEMIES, T_MONEY, T_UNITS, T_RESET, T_BACKUPS, T_BACK, T_ROWS };
 enum UnitRow { U_WHO, U_FIRST, U_HEAL = U_FIRST + 11, U_BACK, U_ROWS };
 const wchar_t* tune_name(int row);
 std::wstring tune_value(int row);

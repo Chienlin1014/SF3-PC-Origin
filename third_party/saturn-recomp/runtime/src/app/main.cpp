@@ -211,6 +211,7 @@ int main(int argc, char** argv) {
     if (cfg.cue.empty() && cfg.headless) { std::fprintf(stderr, "saturn: --cue is required\n"); return 2; }
     lang_load(exe_dir() + "lang/", g_sf3_game);  // SF3-PC-Origin
     faces_load(exe_dir() + "games/" + g_sf3_game + ".faces");
+    blood_load(exe_dir() + "games/" + g_sf3_game + ".blood");
     if (!cfg.headless) sf3_host_start(cfg);
     if (cfg.cue.empty()) launcher = true;
     if (launcher && !cfg.headless) {

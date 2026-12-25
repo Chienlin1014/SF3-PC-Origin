@@ -4,7 +4,7 @@ be refused whole."""
 import os, sys, zipfile
 TOP = 'SF3-PC-Origin/'
 OWN = ('saves', 'discs', 'logs', 'screenshots', 'update', 'settings.ini')
-MADE = ('.sf3', '.faces', '.bup', '.state', '.pic')
+MADE = ('.sf3', '.faces', '.blood', '.bup', '.state', '.pic')
 
 
 def wrong(name):

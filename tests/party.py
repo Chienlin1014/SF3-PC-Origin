@@ -6,8 +6,8 @@ s = Game(n, st, *sys.argv[3:]); time.sleep(1.5)
 def key(v): u.PostMessageW(s.h, 0x100, v, 0); time.sleep(.05); u.PostMessageW(s.h, 0x101, v, 0xC0000000); time.sleep(.08)
 def every(): return [s.text(i) for i in (*range(200, 222), *range(360, 364), *range(370, 374), 102)] + [s.cur(i) for i in (*range(300, 306), *range(320, 323), *range(330, 333))]
 def there(): time.sleep(.4); s.w = s.find('SF3-PC-OriginParty'); return bool(s.w)
-u.PostMessageW(s.h, 0x111, 120, 0); time.sleep(.4)         # the page with the numbers, down to the characters, Enter
-for _ in range(8): key(0x28)
+u.PostMessageW(s.h, 0x111, 121, 0); time.sleep(.4)         # the page with the numbers, down to the characters, Enter
+for _ in range(9): key(0x28)
 key(0x0D); print('from the menu', there()); assert s.w
 s.pick(100, 0); a = every(); s.shot('party%s-a.png' % n)
 s.pick(300, len(s.combo(300)) - 1); s.pick(301, 1); s.pick(302, 5); s.pick(322, 3); s.type(202, 500); s.type(360, 250); s.type(214, 50); s.type(102, 999)
@@ -17,6 +17,6 @@ s.click(107); print('taken back', every() == a, 'friend', s.text(400) if s.item(
 s.click(108); print('closed', not there(), '- the menu is there again:', end=' ')
 key(0x1B); key(0x1B); print('ok')
 u.PostMessageW(s.h, 0x111, 106, 0); time.sleep(.8)         # a full screen
-u.PostMessageW(s.h, 0x111, 121, 0); print('over the full screen', there(), 'visible', bool(u.IsWindowVisible(s.w)))
+u.PostMessageW(s.h, 0x111, 122, 0); print('over the full screen', there(), 'visible', bool(u.IsWindowVisible(s.w)))
 u.PostMessageW(s.w, 0x10, 0, 0); print('closed', not there(), 'the game goes on, enabled', bool(u.IsWindowEnabled(s.h)), 'running', s.p.poll() is None)
 u.PostMessageW(s.h, 0x111, 106, 0); time.sleep(.5); u.PostMessageW(s.h, 0x10, 0, 0); print('exit', s.p.wait(10))

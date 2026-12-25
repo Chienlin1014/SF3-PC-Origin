@@ -215,6 +215,13 @@ static Result make(std::string cue, wchar_t drive) {
         if (g_cancel) return {false, L""};
         note += (note.empty() ? L"" : L"；") + std::wstring(ok ? L"第三部已可在「畫面」選單切換重繪頭像" : L"第三部的重繪頭像沒有做成");
     }
+    // Scenario 2 and one of those two, the Premium Disc first: the Blood Rain force as they look there, for the challenge in the temple.
+    const int look = there(g_conf.discs[3]) ? 3 : 2;
+    if (which >= 1 && there(made(1)) && !g_conf.discs[1].empty() && there(g_conf.discs[1]) && !g_conf.discs[look].empty() && there(g_conf.discs[look])) {
+        const bool ok = run_python(q(dir + "converter/blood.py") + q(g_conf.discs[1]) + q(g_conf.discs[look]) + q(dir + "games/sc2jp.blood"), 99).ok;
+        if (g_cancel) return {false, L""};
+        if (!ok) note += (note.empty() ? L"" : L"；") + std::wstring(L"第二部血雨部隊挑戰的造型沒有做成，會用原來的造型");
+    }
     return {true, kTitles[which].name + std::wstring(L"　轉換完成，可以開始遊戲了") + (note.empty() ? L"" : L"（" + note + L"）")};
 }
 

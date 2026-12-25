@@ -486,7 +486,7 @@ static void draw_menu(float w, float h) {
 
 // ---- the menu bar ------------------------------------------------------------------------------------------
 // Everything a mouse can reach at the top of the window, with the keys that do the same beside it.
-enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE,
+enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE, ID_BLOOD,
        ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000 };
 static std::wstring keys_of(int action) {
     std::wstring s;
@@ -602,6 +602,7 @@ static void bar_fill(HMENU m, int which) {
         line();
         add(ID_GROWTH, L"升級成長每次都是最大值", g_tune.growth);
         add(ID_FIX, L"修正原版成長資料錯誤（加洛修、巴納德）", g_tune.fix);
+        if (g_sf3_scenario == 2) add(ID_BLOOD, L"隱藏挑戰：神殿戰可以與血雨部隊為敵", g_tune.blood);
         line();
         add(ID_BACKUPS, L"開啟存檔備份資料夾");
         break;
@@ -676,6 +677,7 @@ static void bar_command(int id) {
     case ID_KEEP: tune_change(T_KEEP, 1, 0); break;
     case ID_GROWTH: tune_change(T_GROWTH, 1, 0); break;
     case ID_FIX: tune_change(T_FIX, 1, 0); break;
+    case ID_BLOOD: tune_change(T_BLOOD, 1, 0); break;
     case ID_BACKUPS: tune_change(T_BACKUPS, 1, 0); break;
     case ID_KEYS_DEFAULT: g_conf.default_keys(); osd(L"已恢復預設按鍵"); break;
     }

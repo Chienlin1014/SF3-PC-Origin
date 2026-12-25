@@ -17,6 +17,7 @@ update/
 !lang/font12.bin
 *.sf3
 *.faces
+*.blood
 *.bup
 *.state
 *.cue
