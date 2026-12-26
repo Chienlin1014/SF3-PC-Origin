@@ -22,6 +22,9 @@ void tune_flag(SH2Context& c);                  // a program asks whether the fl
 bool blood_enter(SH2Context& c, uint32_t at);   // blood.cpp: before the instruction, as sh2_enter
 bool blood_hook(SH2Context& c, uint32_t at);    // after it, as sh2_hook
 bool blood_step(SH2Context& c);                 // true: c.pc was one of our own places, and is not now
+uint32_t voice_clears();                        // voice.cpp: where the game clears the table of what runs each field
+bool voice_end(SH2Context& c);                  // there: a voice still speaking is stopped first
+bool voice_step(SH2Context& c);                 // as blood_step
 void blood_load(const std::string& path);       // what converter/blood.py made
 int  blood_talk(uint32_t msg);                  // which of our lines a message's number stands for, or -1
 extern const char* const kBloodTalk[2][9];      // in Chinese and in Japanese
