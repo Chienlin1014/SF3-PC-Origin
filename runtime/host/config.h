@@ -42,6 +42,7 @@ struct Config {
     int ui = 0;                     // our own windows: 0 Chinese, 1 Japanese (ui.h): Japanese only once the player has chosen it
     std::string font = "Microsoft JhengHei";      // of the translation; empty: pixel characters like the original's
     int bold = 0;                   // that font a little heavier
+    int texture = 0;                // of 3D models: 0 dot by dot as the original, 1 smooth, 2 redrawn finer
     int filter = 1;                 // 0 sharp dots, 1 smooth
     int update_check = 1;           // look for a newer version when the first window opens
     std::string update_skip;        // the version the player does not want to hear about

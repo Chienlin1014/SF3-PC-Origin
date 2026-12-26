@@ -5,7 +5,7 @@ ByteAddressBuffer vram : register(t0);          // as the bus sees it, big-endia
 ByteAddressBuffer cram : register(t1);
 StructuredBuffer<uint> line_regs : register(t2);// the registers as they were on each line: 72 words of 32 bits a line
 Texture2D<uint> fine : register(t4);            // where VDP1 drew a letter's soft edge (vdp1.hlsl)
-Texture2D<uint> sprite : register(t3);          // VDP1's framebuffer, a 16-bit dot
+Texture2D<uint> sprite : register(t3);          // VDP1's framebuffer: a 16-bit dot | its depth under water << 16 | parts of its colour << 24
 RWTexture2D<unorm float4> picture : register(u0);
 cbuffer Frame : register(b0) {
     int scale;                                  // output pixels to a dot, across and down
@@ -397,9 +397,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     int3 sprite_at = int3((int2)floor((at + float2(side, 0)) * fb_scale + 1.0 / 256), 0);
     uint sv = sprite.Load(sprite_at), part = fine.Load(sprite_at);
     if (at.x < -side || at.x >= width + side) sv = part = 0;
-    uint sunk = sv >> 16;                       // under water, by our own drawing: 1-255
+    uint sunk = sv >> 16 & 255, parts = sv >> 24;                       // under water, by our own drawing: 1-255
     sv &= 0xFFFF;
     SpriteDot dot0 = sprite_dot(sv);
+    if (dot0.sp.direct) dot0.sp.rgb += uint3(parts & 7, parts >> 3 & 7, (parts >> 6) * 2);     // of a smooth texture
     WS = dot0.flag && (R(0xE0) >> 4 & 1);
     W0 = in_window(0, at, hires); W1 = in_window(1, at, hires);
     bool no_sprites = covered(R(0xD4) >> 8 & 0xFF) || (hide >> 6 & 1);

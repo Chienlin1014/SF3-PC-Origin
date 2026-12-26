@@ -117,6 +117,11 @@ void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram) {
                         }
                     }
                 }
+                if (kind == 2 && (mode & 4) && (s.colour & 0x8000)) s.mode |= 1u << 27;
+                if (kind == 1 && (mode & 0x38) == 0x28) {         // a face of a 3D model: shaded, or not an upright rectangle as people, portraits and pictures are
+                    bool upright = x[0] == x[3] && x[1] == x[2] && y[0] == y[1] && y[2] == y[3];
+                    if ((mode & 0x1004) || !upright) s.mode |= 1u << 27;
+                }
                 int32_t* to[4] = {s.a, s.b, s.c, s.d};
                 for (int i = 0; i < 4; ++i) { to[i][0] = x[i] + g_state.local[0]; to[i][1] = y[i] + g_state.local[1]; }
                 if (any && (op == 5 || op == 7)) {         // a polyline: its four sides

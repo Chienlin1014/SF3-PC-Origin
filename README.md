@@ -40,6 +40,7 @@
 開啟程式時會到本專案的發布頁查有沒有新版（可關閉），由玩家按下才更新：核對 SHA-256 後換上，新版無法啟動或途中中斷就還原（`runtime/native/update.cpp`，測試 `tests/update.py`）。
 發布時版本寫在 `runtime/include/version.h`，`tools/package.py --zip` 產生的檔名不可更改。
 人名在存檔裡一律是原版的日文編碼，兩種語言的存檔完全相同、可以互通；自己取的名字目前只能用取名畫面上的假名、英文與數字。
+「貼圖（3D 模型）」可選原版（預設）、平滑（點與點之間漸層）、智慧放大（順著圖樣的輪廓重畫，線條乾淨、顏色分明），只影響立體的模型、場景與特效，文字、選單、頭像與地圖上的人物不變（`runtime/gpu/vdp1.hlsl`，測試 `tests/textures.py`；無視窗時用 `--texture 0-2`）。
 「水面修正」預設開啟：原版的船底永遠畫在海面前，看起來像浮在空中；開啟後水面下的部分會沉入海水（`runtime/gpu/water.cpp`，以貼圖內容辨認）。
 存檔位置有兩個：主機記憶體（依部數約 5 到 9 份）與記憶卡匣（約 20 到 39 份），在教會「記録」時由遊戲詢問，檔案是 `saves/` 裡的 `SF3.bup` 與 `SF3-cart.bup`。
 「即時存檔」（F1）把整台機器當下的狀態存成 `saves/quick/` 裡的檔案，戰鬥、對話、動畫中都可以；F2 立刻回到那一刻，關掉程式後仍可讀取。每部各一份，另外保留前一份（「遊戲」選單可讀）。它與遊戲自己的「記錄」分開：讀回時不會動到 `SF3.bup` 與 `SF3-cart.bup`。程式改版後舊的即時存檔可能不能再讀，長期保存請用遊戲內的記錄。做法在 `third_party/saturn-recomp/runtime/src/machine/state.cpp`，測試是 `tests/quick.py`、`tests/quick_keys.py`、`tests/quick_saves.py`。
@@ -107,6 +108,8 @@
   我們的繪圖在每格開始時取影像記憶體，軟體版在結束時取；加 `--gpu-late-memory` 才是相同時機。
 - 著色器最佳化檢查：fxc 會把 `值 & (條件 ? 遮罩A : 遮罩B)` 編錯。改 `vdp1.hlsl`、`vdp2.hlsl` 後用 `/Od` 與 `/O1` 各編一份 .cso，
   以環境變數 `SF3_VDP1_CSO`、`SF3_VDP2_CSO`（絕對路徑）指定，兩者的畫面必須逐位元組相同。
+  貼圖平滑與智慧放大是 `vdp1.hlsl` 加 `/D TEXTURE` 編的另一份（`SF3_VDP1_SMOOTH_CSO`）；它的顏色是連續值，兩者可差幾個點、每色 2 以內的捨入。
+- `tests/textures.py`：四片的戰鬥、地圖、城鎮與選單：貼圖設為原版時與 1.9.0（`build/native/native190.exe`）逐點相同，另外兩種只改到立體模型（約 15 秒）。
 
 ## 翻譯
 

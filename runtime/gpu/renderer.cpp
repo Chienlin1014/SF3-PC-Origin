@@ -7,6 +7,7 @@
 #include <algorithm>
 #include "vdp2_main.h"
 #include "vdp1_main.h"
+#include "vdp1_smooth.h"
 #define HR(x) do { HRESULT hr_ = (x); if (FAILED(hr_)) { std::fprintf(stderr, "renderer: %s -> %08lX\n", #x, (unsigned long)hr_); return false; } } while (0)
 
 struct FrameCB { int scale, fb_scale, width, height, left, hide, water, side; };
@@ -38,6 +39,7 @@ bool Renderer::open(ID3D11Device* d, ID3D11DeviceContext* c) {
     };
     HR(shader("SF3_VDP2_CSO", g_vdp2_main, sizeof g_vdp2_main, vdp2_));
     HR(shader("SF3_VDP1_CSO", g_vdp1_main, sizeof g_vdp1_main, vdp1_));
+    HR(shader("SF3_VDP1_SMOOTH_CSO", g_vdp1_smooth, sizeof g_vdp1_smooth, vdp1_smooth_));
     D3D11_BUFFER_DESC b1{16, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
     HR(d->CreateBuffer(&b1, nullptr, &cb1_));
     if (!buffer(tex_, tex_v_, 0x80000, 0)) return false;
@@ -97,6 +99,7 @@ bool Renderer::passes(Vdp1Stream& s, int scale, int side) {
         for (auto& b : bins_) b.clear();
         for (uint32_t i = 0; i < p.shapes.size(); ++i) {
             if (side) widen(p.shapes[i], side);
+            if (texture == 2 && p.shapes[i].mode >> 27 & 1) p.shapes[i].mode += 1u << 27;
             if (Vdp1Shape& t = p.shapes[i]; t.mode >> 26 & 1) {
                 int at[2], look = (int)t.sink[1];
                 if (fonts && letters_.place((int)t.sink[0], (int)t.sink[2], bold || (look & 1), at)) { t.sink[0] = (float)at[0]; t.sink[1] = (float)at[1]; t.sink[2] = (float)(look >> 1 & 1); t.mode &= ~(15u << 16); }
@@ -145,7 +148,7 @@ bool Renderer::passes(Vdp1Stream& s, int scale, int side) {
         ctx_->UpdateSubresource(cb1_.Get(), 0, nullptr, c, 0, 0);
         ID3D11ShaderResourceView* v[5] = {tex_v_.Get(), shapes_v_.Get(), tiles_v_.Get(), fonts ? letters_.view() : nullptr, nullptr};
         ID3D11UnorderedAccessView* u[2] = {fb_u_[p.fb].Get(), fine_u_[p.fb].Get()};
-        ctx_->CSSetShader(vdp1_.Get(), nullptr, 0);
+        ctx_->CSSetShader((texture ? vdp1_smooth_ : vdp1_).Get(), nullptr, 0);
         ctx_->CSSetShaderResources(0, 5, v);
         ctx_->CSSetUnorderedAccessViews(0, 2, u, nullptr);
         ctx_->CSSetConstantBuffers(0, 1, cb1_.GetAddressOf());

@@ -2,11 +2,12 @@
 // order the game drew them, since shadows and half-transparency depend on what is there already. Shapes are worked
 // out from their corners at the output's resolution, so edges and textures' slopes are as fine as the picture.
 // Written from the behaviour of the hardware.
+// Compiled twice: with TEXTURE the textures of 3D models are drawn smooth (the setting 貼圖), without it dot by dot.
 // Never write `value & (condition ? mask : mask)` in here: fxc's optimiser keeps the smaller mask for both.
 struct Shape {
     int2 a, b, c, d;                            // corners in dots: upper left, upper right, lower right, lower left
     uint tex, size;                             // the character's address; its width | height << 16
-    uint mode, colour;                          // CMDPMOD | kind << 16 | flips << 20 | goes on to the left, right << 24; CMDCOLR
+    uint mode, colour;                          // CMDPMOD | kind << 16 | flips << 20 | goes on to the left, right << 24 | textures 1 smooth, 2 redrawn << 27; CMDCOLR
     uint2 shade;                                // Gouraud colours a | b << 16, c | d << 16
     int4 clip;                                  // the user's window, both ends in it
     int2 sys;                                   // the system clip's far corner
@@ -77,16 +78,146 @@ bool on_line(float2 p, float2 a, float2 b, out float u) {
 int3 split(uint v) { return int3(v & 31, v >> 5 & 31, v >> 10 & 31); }
 uint join(int3 c) { return (uint)c.x | (uint)c.y << 5 | (uint)c.z << 10; }
 
+#ifdef TEXTURE
+// Colours here are 0-31 a channel, with parts; the filters see them as brightness and two differences, which count less
+// as they do for the eye. A colour of the framebuffer has the parts above its 16 bits and the depth: 3, 3 and 2 bits.
+float3 to_eye(float3 c) { float y = dot(c, float3(0.30, 0.59, 0.11)); return float3(y, (c.r - y) * 0.6, (c.b - y) * 0.5); }
+float3 from_eye(float3 e) { float r = e.x + e.y / 0.6, b = e.x + e.z / 0.5; return float3(r, (e.x - 0.30 * r - 0.11 * b) / 0.59, b); }
+float3 split_fine(uint v) { return (float3)split(v) + float3(v >> 24 & 7, v >> 27 & 7, (v >> 30) * 2) / 8; }
+uint join_fine(float3 c) {
+    uint3 n = (uint3)floor(clamp(c, 0, 31) * float3(8, 8, 4) + 0.5 + 1.0 / 256);
+    return n.x >> 3 | (n.y >> 3) << 5 | (n.z >> 2) << 10 | (n.x & 7) << 24 | (n.y & 7) << 27 | (n.z & 3) << 30;
+}
+
+// The colour of a character between its dots, `at` in dots from its corner; false: nothing is drawn there. A transparent
+// dot has no colour but takes its part of the place: the shape's edge is where half of what is around is transparent.
+bool texture_at(Shape s, float2 at, float foot, out float3 col) {
+    int2 size = int2(s.size & 0xFFFF, s.size >> 16);
+    float2 c = at - 0.5;
+    int2 base = (int2)floor(c);
+    float2 f = c - base;
+    bool redraw = s.mode >> 28 & 1;
+    float3 px[16];
+    float on[16];
+    int from = redraw ? 0 : 1, to = redraw ? 4 : 3;
+    int x, y, i;
+    // a row at a time: its four dots lie in 12 bytes
+    int4 tx = clamp(base.x + int4(-1, 0, 1, 2), 0, size.x - 1), sx = (s.mode >> 20 & 1) ? size.x - 1 - tx : tx;
+    int left_x = min(sx.x, sx.w);
+    [unroll] for (y = 0; y < 4; ++y) {
+        uint4 row = 0;
+        int ty = clamp(base.y + y - 1, 0, size.y - 1);
+        [branch] if (y >= from && y < to) {
+            uint a = s.tex + (((s.mode >> 21 & 1) ? size.y - 1 - ty : ty) * size.x + left_x) * 2;
+            uint4 n = (uint4)(sx - left_x) + (a >> 1 & 1);
+            uint3 w = vram.Load3(a & 0x7FFFC);
+            row = (n < 2 ? w.x : n < 4 ? w.y : w.z) >> ((n & 1) * 16);
+            row = (row & 0xFF) << 8 | (row >> 8 & 0xFF);
+        }
+        [unroll] for (x = 0; x < 4; ++x) {
+            uint v = row[x];
+            px[y * 4 + x] = to_eye((float3)split(v));
+            on[y * 4 + x] = (v != 0 || (s.mode >> 6 & 1)) && (v != 0x7FFF || (s.mode >> 7 & 1));
+        }
+    }
+    [branch] if (s.mode >> 22 & 1) {            // end codes: what comes after the second of a row is not drawn
+        [loop] for (i = 0; i < 16; ++i) {
+            uint v;
+            if (on[i] && !texel(s, tx[i & 3], clamp(base.y + (i >> 2) - 1, 0, size.y - 1), v)) on[i] = 0;
+        }
+    }
+    [unroll] for (i = 0; i < 16; ++i) if (!on[i]) px[i] = 0;
+    float3 sum = 0;
+    float much = 0;
+    if (!redraw) {
+        [unroll] for (i = 0; i < 4; ++i) {
+            int k = 5 + (i & 1) + (i >> 1) * 4;
+            float w = ((i & 1) ? f.x : 1 - f.x) * ((i >> 1) ? f.y : 1 - f.y) * on[k];
+            sum += px[k] * w; much += w;
+        }
+        col = from_eye(sum / max(much, 1e-4));
+        return much >= 0.5 - 1.0 / 256;
+    }
+    // Which way the picture runs here: the slopes at the four dots around, squared so that both sides of a thin line agree.
+    float3 g = 0;
+    [unroll] for (i = 0; i < 4; ++i) {
+        int k = 5 + (i & 1) + (i >> 1) * 4;
+        #define P(n) float4(px[n], on[n] * 12)
+        float4 gx = P(k - 3) - P(k - 5) + 2 * (P(k + 1) - P(k - 1)) + P(k + 5) - P(k + 3);
+        float4 gy = P(k + 3) - P(k - 5) + 2 * (P(k + 4) - P(k - 4)) + P(k + 5) - P(k - 3);
+        g += float3(dot(gx, gx), dot(gx, gy), dot(gy, gy)) * ((i & 1) ? f.x : 1 - f.x) * ((i >> 1) ? f.y : 1 - f.y);
+    }
+    float2 turn = float2(g.x - g.z, 2 * g.y);                               // twice the angle of the steepest way
+    float len = length(turn), sure = len / (g.x + g.z + 20);
+    turn = len > 1e-4 ? turn / len : float2(1, 0);
+    // Each dot's share: a narrow bell across the edge, a long one along it. It ends before the 16 dots do.
+    float narrow = lerp(1.5, 2.2, sure), wide = lerp(1.5, 0.35, sure);
+    float share[16];
+    float all = 0;
+    [unroll] for (i = 0; i < 16; ++i) {
+        float2 d = float2((i & 3) - 1, (i >> 2) - 1) - f, e = saturate(1 - d * d / 4);
+        float across = 0.5 * (dot(d, d) + (d.x * d.x - d.y * d.y) * turn.x + 2 * d.x * d.y * turn.y);
+        float w = exp(-across * narrow - (dot(d, d) - across) * wide) * e.x * e.x * e.y * e.y;
+        all += w;
+        share[i] = w * on[i];
+        much += share[i]; sum += px[i] * share[i];
+    }
+    col = 0;
+    if (much < (0.5 - 1.0 / 256) * all) return false;
+    float3 mean = sum / much;
+    // An edge comes out of this as a ramp. It is made steep by asking again only those dots that look like the answer;
+    // where all look much the same nothing changes.
+    float spread = 0;
+    [unroll] for (i = 0; i < 16; ++i) { float3 d = px[i] - mean; spread += dot(d, d) * share[i]; }
+    float same = 1 / (1 + spread / much * (0.18 + 2 * saturate(foot)));
+    [unroll] for (int n = 0; n < 2; ++n) {
+        float3 s2 = 0;
+        float m2 = 0;
+        [unroll] for (i = 0; i < 16; ++i) { float3 d = px[i] - mean; float w = share[i] * exp(-0.5 * dot(d, d) * same); s2 += px[i] * w; m2 += w; }
+        mean = s2 / max(m2, 1e-6);
+    }
+    col = from_eye(mean);
+    return true;
+}
+#endif
+
 // Draws the shape's dot over `under`, at u, v in its own space; lu, lv: its lengths in dots there.
 bool paint(Shape s, uint kind, float u, float v, float lu, float lv, inout uint under) {
     uint col = s.colour;
+#ifdef TEXTURE
+    bool smooth = false;
+    float3 fine_col = 0;
+#endif
     if (kind <= 1) {
         uint2 size = uint2(s.size & 0xFFFF, s.size >> 16);
         float2 at = float2((u * lu + 0.5) / (lu + 1), (v * lv + 0.5) / (lv + 1)) * size;
         uint2 t = (uint2)clamp((int2)floor(at + 1.0 / 2048), 0, (int2)size - 1);
+#ifdef TEXTURE
+        bool drawn = texel(s, t.x, t.y, col);
+        smooth = (s.mode >> 27 & 3) && (!drawn || (col & 0x8000));          // else no colour but a number for VDP2: as it is
+        if (smooth) { if (!texture_at(s, at, max(size.x / (lu + 1), size.y / (lv + 1)) / scale, fine_col)) return false; }
+        else if (!drawn) return false;
+#else
         if (!texel(s, t.x, t.y, col)) return false;
+#endif
     }
-    if (s.mode >> 15 & 1) { under = (under & 0xFFFF) | 0x8000; return true; }
+#ifdef TEXTURE
+    else if (s.mode >> 27 & 3) { smooth = true; fine_col = (float3)split(col); }        // a plain face of a model, for its shades
+    if (smooth && !(s.mode >> 15 & 1)) {
+        if (s.mode & 4) {
+            float3 top = lerp((float3)split(s.shade.x & 0xFFFF), (float3)split(s.shade.x >> 16), saturate(u));
+            float3 low = lerp((float3)split(s.shade.y >> 16), (float3)split(s.shade.y & 0xFFFF), saturate(u));
+            fine_col = clamp(fine_col + lerp(top, low, saturate(v)) - 16, 0, 31);
+        }
+        uint mix = s.mode & 3;
+        if (mix == 1) { if (under >> 15 & 1) under = 0x8000 | join_fine(split_fine(under) / 2); return true; }
+        if (mix == 2) fine_col /= 2;
+        if (mix == 3 && (under >> 15 & 1)) fine_col = (fine_col + split_fine(under)) / 2;
+        under = 0x8000 | join_fine(fine_col);
+        return true;
+    }
+#endif
+    if (s.mode >> 15 & 1) { under = (under & 0xFF00FFFF) | 0x8000; return true; }
     uint calc = s.mode & 7;
     int3 rgb = split(col);
     if (calc & 4) {
@@ -95,6 +226,12 @@ bool paint(Shape s, uint kind, float u, float v, float lu, float lv, inout uint 
         rgb = clamp(rgb + (int3)floor(lerp(top, low, saturate(v)) + 1.0 / 256) - 16, 0, 31);
     }
     uint how = calc & 3, msb = col & 0x8000;
+#ifdef TEXTURE
+    if ((how & 1) && (under >> 15 & 1) && under >> 24) {                    // over a smooth dot: with its parts
+        under = how == 1 ? 0x8000 | join_fine(split_fine(under) / 2) : msb | join_fine(((float3)rgb + split_fine(under)) / 2);
+        return true;
+    }
+#endif
     if (how == 1) { if (under >> 15 & 1) under = 0x8000 | join(split(under) >> 1); return true; }
     if (how == 2) rgb >>= 1;
     if (how == 3 && (under >> 15 & 1)) rgb = (rgb + split(under)) >> 1;
@@ -183,7 +320,7 @@ void main(uint3 id : SV_DispatchThreadID) {
             if (done) part = 0;
             if (done && (s.mode >> 23 & 1)) {   // above the dot's 16 bits: how deep it is under water
                 float deep = lerp(lerp(s.sink.x, s.sink.y, saturate(u)), lerp(s.sink.w, s.sink.z, saturate(u)), saturate(v));
-                if (deep > 0) now = (now & 0xFFFF) | (1 + (uint)(min(deep, 1) * 254)) << 16;
+                if (deep > 0) now = (now & 0xFF00FFFF) | (1 + (uint)(min(deep, 1) * 254)) << 16;
             }
         }
     }

@@ -27,6 +27,7 @@ class Renderer {
 public:
     bool water = true;                          // ships' bottoms under the sea
     std::string font;                           // of the translation's letters, in UTF-8; empty: the pixel characters in VDP1's memory
+    int texture = 0;                            // of 3D models: 0 dot by dot, 1 smooth, 2 redrawn finer
     bool bold = false;                          // all of them heavy, not only those the game wants so
     bool open(ID3D11Device* d, ID3D11DeviceContext* c);
     bool draw(VideoState& s, int scale, int left, int right, int hide = 0);   // left, right: dots more at the sides
@@ -40,7 +41,7 @@ private:
     bool buffer(Ptr<ID3D11Buffer>& b, Ptr<ID3D11ShaderResourceView>& v, uint32_t bytes, uint32_t stride);
     ID3D11Device* dev_ = nullptr;
     ID3D11DeviceContext* ctx_ = nullptr;
-    Ptr<ID3D11ComputeShader> vdp2_, vdp1_;
+    Ptr<ID3D11ComputeShader> vdp2_, vdp1_, vdp1_smooth_;
     Ptr<ID3D11Buffer> cb1_, tex_, shapes_, tiles_;
     Ptr<ID3D11ShaderResourceView> tex_v_, shapes_v_, tiles_v_, fb_v_[2], fine_v_[2];
     Ptr<ID3D11Texture2D> fb_[2], fine_[2];      // fine: beside each dot, a letter's soft edge

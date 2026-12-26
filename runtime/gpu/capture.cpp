@@ -51,7 +51,7 @@ void video_state_take(VideoState& s) {
 
 // Pictures of a run without a window, beside the ones of the software renderer.
 bool g_sf3_gpu_shots;
-int g_sf3_gpu_scale = 1, g_sf3_gpu_hide;
+int g_sf3_gpu_scale = 1, g_sf3_gpu_hide, g_sf3_texture;      // --texture: 0-2, of 3D models
 std::string g_sf3_font;                         // --font: of the translation, without a window
 void sf3_gpu_shot(const char* path) {
     using Microsoft::WRL::ComPtr;
@@ -76,5 +76,6 @@ void sf3_gpu_shot(const char* path) {
     Frame f;
     r.water = !g_sf3_no_water;
     r.font = g_sf3_font;
+    r.texture = g_sf3_texture;
     if (r.draw(s, g_sf3_gpu_scale, g_sf3_wide * s.width / 320, g_sf3_wide * s.width / 320, g_sf3_gpu_hide) && r.read(f)) write_png(path, f);
 }

@@ -7,6 +7,7 @@ NINJA = glob.glob(r'C:\Program Files*\Microsoft Visual Studio\2022\*\Common7\IDE
 VARS = glob.glob(r'C:\Program Files*\Microsoft Visual Studio\2022\*\VC\Auxiliary\Build\vcvars64.bat')
 
 SHADERS = [('runtime/gpu/vdp2.hlsl', 'vdp2_main', 'main', 'cs_5_0'), ('runtime/gpu/vdp1.hlsl', 'vdp1_main', 'main', 'cs_5_0'),
+           ('runtime/gpu/vdp1.hlsl', 'vdp1_smooth', 'main', 'cs_5_0 /D TEXTURE'),
            ('runtime/gpu/display.hlsl', 'display_vs', 'vs', 'vs_5_0'), ('runtime/gpu/display.hlsl', 'display_ps', 'ps', 'ps_5_0')]
 
 
