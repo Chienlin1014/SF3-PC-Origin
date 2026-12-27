@@ -34,7 +34,7 @@ static const struct { const char* name; void (*fn)(State&); bool optional; } kPa
     {"sound", sound_state},     {"scsp", scsp_state},       {"tasks", tasks_state},     {"cddrive", cddrive_state, true},
     {"cdfs", cdfs_state, true},   {"clock", clock_state, true}, {"cdpos", cdpos_state, true},
     {"text", text_state, true},                     // SF3-PC-Origin: the translation (text.cpp)
-    {"letters", letters_state, true},
+    {"letters", letters_state, true}, {"cdmore", cdmore_state, true},
 };
 
 static std::string g_loading_path;
@@ -298,9 +298,10 @@ static int quick_read(const std::string& path, Parts& parts) {
     std::memcpy(&sum, b.data() + sizeof kQuick, 4);
     if (sum != sh2_crc32(b.data() + kQuickHead, b.size() - kQuickHead)) return QUICK_BROKEN;
     if (const char* e = take_apart(b, kQuickHead, parts)) return e == kOther ? QUICK_OTHER : QUICK_BROKEN;
-    static const char* const changing[] = {"bios", "smpc", "cdblock", "vdp1", "text", "letters"};      // of no fixed size
+    static const char* const changing[] = {"bios", "smpc", "cdblock", "vdp1", "text", "letters", "cdmore"};      // of no fixed size
     for (auto& p : kParts) {
         auto it = parts.find(p.name);
+        if (it == parts.end() && p.fn == cdmore_state) continue;                       // versions before 1.11.4 had none
         if (it == parts.end()) return QUICK_OTHER;
         if (std::any_of(std::begin(changing), std::end(changing), [&](const char* c) { return !std::strcmp(c, p.name); })) continue;
         State s;

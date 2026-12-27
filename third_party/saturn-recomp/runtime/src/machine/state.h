@@ -61,6 +61,7 @@ void onchip_state(State& s);
 void clock_state(State& s);
 void smpc_state(State& s);
 void cdblock_state(State& s);
+void cdmore_state(State& s);      // after it
 void cddrive_state(State& s);
 void cdfs_state(State& s);
 void cdpos_state(State& s);
