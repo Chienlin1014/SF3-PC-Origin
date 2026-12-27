@@ -318,7 +318,13 @@ LRESULT CALLBACK panel_proc(HWND w, UINT m, WPARAM a, LPARAM b) {
 
 void tab_to(int t) {
     g_tab = t;
-    for (auto& [c, on] : g_page) ShowWindow(c, on == t ? SW_SHOW : SW_HIDE);
+    // The two pages stand on the same place: one goes and the other comes at once, and then everything is drawn anew.
+    const bool seen = IsWindowVisible(g_w);
+    if (seen) SendMessageW(g_w, WM_SETREDRAW, FALSE, 0);
+    for (int now : {0, 1}) for (auto& [c, on] : g_page) if ((on == t) == (now == 1)) ShowWindow(c, now ? SW_SHOW : SW_HIDE);
+    if (!seen) return;                                      // it is being opened: drawing on again would show it too soon
+    SendMessageW(g_w, WM_SETREDRAW, TRUE, 0);
+    RedrawWindow(g_w, nullptr, nullptr, RDW_ERASE | RDW_FRAME | RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 void build() {
     label(T(L"角色"), 14, 12, 40, -1);
@@ -334,7 +340,7 @@ void build() {
     for (const wchar_t* s : {T(L"能力"), T(L"裝備、魔法與熟練度")}) { TCITEMW i{TCIF_TEXT}; i.pszText = (LPWSTR)s; SendMessageW(t, TCM_INSERTITEMW, 99, (LPARAM)&i); }
     SendMessageW(t, TCM_SETPADDING, 0, MAKELPARAM(S(14), S(4)));
 
-    auto group = [](const wchar_t* s, int x, int y, int w, int h, int tab) { make(L"BUTTON", s, BS_GROUPBOX, 0, x, y, w, h, tab); };
+    auto group = [](const wchar_t* s, int x, int y, int w, int h, int tab) { make(L"BUTTON", s, BS_GROUPBOX, 0, x, y, w, h, tab, WS_EX_TRANSPARENT); };     // a frame does not wipe its inside: the window must
     group(T(L"能力"), 24, 82, 290, 456, 0);
     label(T(L"本身"), 146, 98, 66, 0, 0, SS_CENTER); label(T(L"裝備後"), 236, 98, 60, 0, 0, SS_CENTER);
     group(T(L"屬性抗性"), 326, 82, 286, 262, 0);

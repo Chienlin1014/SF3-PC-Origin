@@ -217,8 +217,9 @@ void unit_skill_set(int who, int slot, int points) {
         if (t[r] != who || t[r + 1] != unit_get(who, AT_CLASS)) continue;
         for (int k = 0; k < 4; ++k) if (t[r + 115 + k] == kind)
             for (int l = 0; l < 3; ++l) unit_put(who, AT_ART + k * 3 + l, 1, l < level ? t[r + 78 + k * 3 + l] : 0);
-        return;
+        break;
     }
+    unit_work_out(who);                         // the level with the weapon in hand adds to the attack
 }
 
 int item_count() { return g_sf3_scenario < 3 ? 256 : 300; }
