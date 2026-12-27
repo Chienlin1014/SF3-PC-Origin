@@ -396,8 +396,8 @@ static void menu_nav(int n, const PadConf* by = nullptr) {
     }
     if (g_page == P_UNIT) {
         if (n == N_BACK || (n == N_OK && g_row == U_BACK)) { g_page = P_TUNE; g_row = T_UNITS; return; }
-        if (n == N_LEFT && g_row != U_HEAL) unit_change(g_row, -1, fast);
-        if (n == N_OK || (n == N_RIGHT && g_row != U_HEAL)) unit_change(g_row, 1, fast);
+        if (n == N_LEFT && g_row != U_HEAL && g_row != U_FIELD) unit_change(g_row, -1, fast);
+        if (n == N_OK || (n == N_RIGHT && g_row != U_HEAL && g_row != U_FIELD)) unit_change(g_row, 1, fast);
         return;
     }
 }
@@ -604,7 +604,7 @@ static void bar_fill(HMENU m, int which) {
         add(ID_PARTY, T(L"角色資料…（能力、裝備、魔法、熟練度、友情）"));
         add(ID_TUNE, T(L"調整數值與難度…"));
         line();
-        for (int v : {100, 150, 200, 300}) add(ID_EXP + v, T(L"經驗值 ") + (v == 100 ? T(L"1×（原版）") : times(v)), g_tune.exp == v, true);
+        for (int v : {100, 150, 200, 300, 500, 1000}) add(ID_EXP + v, T(L"經驗值 ") + (v == 100 ? T(L"1×（原版）") : times(v)), g_tune.exp == v, true);
         line();
         for (int v : {100, 150, 200, 300}) add(ID_GOLD + v, T(L"金錢 ") + (v == 100 ? T(L"1×（原版）") : times(v)), g_tune.gold == v, true);
         line();
@@ -634,7 +634,7 @@ static void bar_make() {
 static std::string pick_disc();
 static bool disc_is_ours(const std::string& cue);
 static void tune_to(int row, int& v, int to) {
-    for (int i = 0; i < 4 && v != to; ++i) tune_change(row, 1, 0);
+    for (int i = 0; i < 8 && v != to; ++i) tune_change(row, 1, 0);
 }
 static void bar_command(int id) {
     if (id >= ID_DETAIL && id <= ID_DETAIL + 8) g_conf.detail = id - ID_DETAIL;
@@ -653,7 +653,7 @@ static void bar_command(int id) {
         osd(T(L"敵方回合加速：") + enemy_name(g_conf.enemy_speed));
     } else if (id >= ID_VOLUME && id <= ID_VOLUME + 100) g_conf.volume = id - ID_VOLUME;
     else if (id >= ID_DEAD && id <= ID_DEAD + 90) g_conf.deadzone = id - ID_DEAD;
-    else if (id >= ID_EXP && id <= ID_EXP + 300) tune_to(T_EXP, g_tune.exp, id - ID_EXP);
+    else if (id >= ID_EXP && id <= ID_EXP + 1000) tune_to(T_EXP, g_tune.exp, id - ID_EXP);
     else if (id >= ID_GOLD && id <= ID_GOLD + 300) tune_to(T_GOLD, g_tune.gold, id - ID_GOLD);
     else if (id >= ID_FRIENDS && id <= ID_FRIENDS + 3) tune_to(T_FRIENDS, g_tune.friends, id - ID_FRIENDS);
     else if (id >= ID_SKILL && id <= ID_SKILL + 3) tune_to(T_SKILL, g_tune.skill, id - ID_SKILL);

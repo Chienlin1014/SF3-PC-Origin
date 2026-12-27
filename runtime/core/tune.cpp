@@ -16,7 +16,7 @@
 #include <sstream>
 
 Tune g_tune;
-static const struct { const char* name; int Tune::*v; int lo, hi; } all[] = {{"exp", &Tune::exp, 100, 300}, {"gold", &Tune::gold, 100, 300},
+static const struct { const char* name; int Tune::*v; int lo, hi; } all[] = {{"exp", &Tune::exp, 100, 1000}, {"gold", &Tune::gold, 100, 300},
     {"friends", &Tune::friends, 1, 3}, {"skill", &Tune::skill, 1, 3}, {"keep", &Tune::keep, 0, 1}, {"growth", &Tune::growth, 0, 1}, {"fix", &Tune::fix, 0, 1}, {"blood", &Tune::blood, 0, 1}};
 std::string tune_text() {
     std::string s;
@@ -114,6 +114,15 @@ std::vector<int> party() {
     for (int k = 0; k < 3; ++k)                                              // the scenario's own hero's come first (4: the Premium Disc, all three armies)
         for (int i = 0, army = g_sf3_scenario > 3 ? k + 1 : (g_sf3_scenario + 2 - k) % 3 + 1; i < kUnitCount; ++i)
             if (party_army(i) == army && ld8(unit(i)) && ld16(unit(i) + 16) && ld8(unit(i) + 19)) v.push_back(i);
+    return v;
+}
+// The battle's program says whether there is one (as in turn.cpp). +0x99: stands on the field, which the fallen do not and who stayed
+// behind does not; sides 1 to 5 are the enemies', whom one of the heroes may be with for a battle.
+std::vector<int> party_field() {
+    std::vector<int> v;
+    const char* m = sh2_name_at(0x06056000u);
+    if (!m || std::strcmp(m, "X007")) return v;
+    for (int i : party()) if (const int side = ld8(unit(i) + 0x97); ld8(unit(i) + 0x99) && ld16(unit(i) + AT_HP) && (side < 1 || side > 5)) v.push_back(i);
     return v;
 }
 std::wstring party_name(int who) {

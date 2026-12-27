@@ -32,6 +32,7 @@ extern const char* const kBloodTalk[2][9];      // in Chinese and in Japanese
 // The party as the game keeps it, which is what it saves. Only while the game does not run.
 enum Stat { S_LEVEL, S_EXP, S_HP_MAX, S_HP, S_MP_MAX, S_MP, S_ATTACK, S_DEFENSE, S_SPEED, S_MOVE, S_LUCK, S_COUNT };
 std::vector<int> party();                       // who has joined, army by army; empty: no game is going on
+std::vector<int> party_field();                 // those of them who stand on the field of a battle; empty also outside of one
 int  party_army(int who);                       // 1 to 3
 std::wstring party_name(int who);
 int  party_get(int who, int stat);              // without what is worn

@@ -2,7 +2,7 @@
 #pragma once
 #include <string>
 enum TuneRow { T_EXP, T_GOLD, T_FRIENDS, T_SKILL, T_KEEP, T_GROWTH, T_FIX, T_BLOOD, T_ENEMIES, T_MONEY, T_UNITS, T_RESET, T_BACKUPS, T_BACK, T_ROWS };
-enum UnitRow { U_WHO, U_FIRST, U_HEAL = U_FIRST + 11, U_BACK, U_ROWS };
+enum UnitRow { U_WHO, U_FIRST, U_HEAL = U_FIRST + 11, U_FIELD, U_BACK, U_ROWS };
 const wchar_t* tune_name(int row);
 std::wstring tune_value(int row);
 void tune_change(int row, int d, int fast);         // fast: how long the button has been held, 0 to 2
@@ -10,6 +10,9 @@ const wchar_t* unit_name(int row);
 std::wstring unit_value(int row);
 void unit_change(int row, int d, int fast);
 void unit_open();                                   // starts at the first of the party
+bool field_there();                                 // a battle is going on, with some of the party on its field
+int  field_exp();                                   // gives all of them 99 points, one short of a level; how many they are. The caller holds the game
+std::wstring field_exp_said(int n);                 // what to tell the player of it
 bool tune_ready();                                  // a game is going on, and it waits for the menu
 std::wstring tune_foot(int row);                    // what the row does, for the bottom line
 std::string backup_dir();

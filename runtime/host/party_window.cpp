@@ -26,7 +26,7 @@ const Number kNumber[] = {
     {L"黑暗", AT_RESIST + 6, 1, -100, 100, AT_W_RESIST + 6, true}, {L"擊倒敵人", AT_KILLS, 2, 0, 9999, 0}, {L"被擊倒", AT_LOST, 1, 0, 255, 0}};
 const int kNumbers = (int)std::size(kNumber), kAbility = 13, kResist = 7;
 
-enum Id { I_WHO = 100, I_ABOUT, I_GOLD, I_ENEMIES, I_TAB, I_NOTE, I_HEAL, I_BACK, I_CLOSE, I_WEAPON_SPELL, I_STRIKE, I_PANEL, I_NO_FRIENDS,
+enum Id { I_WHO = 100, I_ABOUT, I_GOLD, I_ENEMIES, I_TAB, I_NOTE, I_HEAL, I_BACK, I_CLOSE, I_WEAPON_SPELL, I_STRIKE, I_PANEL, I_NO_FRIENDS, I_FIELD_EXP,
           I_NUM = 200, I_WORN = 250, I_ITEM = 300, I_BROKEN = 310, I_SPELL = 320, I_SPELL_LEVEL = 330, I_KIND = 340, I_SKILL = 350, I_POINTS = 360, I_ARTS = 370,
           I_FRIEND = 400, I_FRIEND_NAME = 500, I_STEP = 600, I_SPIN = 1000 };       // I_SPIN + the number it turns
 const wchar_t* const kStep[5] = {L"", L"友情關係", L"信賴關係", L"心領神會", L"心心相印"};       // as the game says it
@@ -270,6 +270,11 @@ void command(int id, int code, HWND from) {
     if (code != BN_CLICKED) return;
     if (id >= I_BROKEN && id < I_BROKEN + 6) change([&] { int a = AT_WORN + (id - I_BROKEN) * 2, v = unit_get(g_who, a, 2) & ~kItemBroken; unit_put(g_who, a, 2, v | (Button_GetCheck(from) ? kItemBroken : 0)); if (id < I_BROKEN + 2) unit_work_out(g_who); });
     if (id == I_HEAL) change([&] { unit_put(g_who, AT_HP, 2, unit_get(g_who, AT_HP_MAX, 2)); unit_put(g_who, AT_MP, 1, unit_get(g_who, AT_MP_MAX)); });
+    if (id == I_FIELD_EXP) {
+        int n = field_there() ? -1 : 0;                     // -1: the saves could not be copied, and the note says so
+        if (n) change([&] { n = field_exp(); });
+        if (n >= 0) note(field_exp_said(n));
+    }
     if (id == I_BACK) {
         { Hold h; if (h.ok) { party_restore(g_before); show(); } }
         g_changed = false;
@@ -356,6 +361,7 @@ void build() {
     }
     label(L"", 340, 446, 262, 0, I_STRIKE);
     label(T(L"等級只改數字，不會跟著增加能力"), 340, 474, 262, 0);
+    make(L"BUTTON", T(L"場上角色經驗值都設為 99"), WS_TABSTOP, I_FIELD_EXP, 340, 502, 258, 28, 0);
 
     group(T(L"裝備中"), 24, 82, 350, 90, 1);
     group(T(L"持有物"), 24, 178, 350, 152, 1);

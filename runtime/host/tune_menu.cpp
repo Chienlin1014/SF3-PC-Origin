@@ -107,7 +107,7 @@ void tune_change(int r, int d, int fast) {
     if (r == T_BLOOD && g_sf3_scenario != 2) return;
     if (!backup()) return;
     switch (r) {
-    case T_EXP: g_tune.exp = step(g_tune.exp, {100, 150, 200, 300}, d); break;
+    case T_EXP: g_tune.exp = step(g_tune.exp, {100, 150, 200, 300, 500, 1000}, d); break;
     case T_GOLD: g_tune.gold = step(g_tune.gold, {100, 150, 200, 300}, d); break;
     case T_FRIENDS: g_tune.friends = step(g_tune.friends, {1, 2, 3}, d); break;
     case T_SKILL: g_tune.skill = step(g_tune.skill, {1, 2, 3}, d); break;
@@ -121,10 +121,18 @@ void tune_change(int r, int d, int fast) {
     }
 }
 
+int field_exp() {
+    const std::vector<int> v = party_field();
+    for (int i : v) unit_put(i, AT_EXP, 1, 99);
+    return (int)v.size();
+}
+std::wstring field_exp_said(int n) { return n ? T(L"場上角色的經驗值已設為 99，人數：") + std::to_wstring(n) : std::wstring(T(L"現在不在戰鬥中，場上沒有角色")); }
+bool field_there() { Hold h; return h.ok && !party_field().empty(); }
+
 // ---- one of the party -----------------------------------------------------------------------------------------------
 static int g_who = -1;
 static const wchar_t* const kUnit[U_ROWS] = {L"角色", L"等級（只改數字，能力不變）", L"經驗值", L"最大 HP", L"目前 HP", L"最大 MP", L"目前 MP", L"攻擊力", L"防禦力", L"敏捷度", L"移動力", L"運",
-                                             L"HP、MP 全部回復", L"返回"};
+                                             L"HP、MP 全部回復", L"場上角色經驗值都設為 99", L"返回"};
 const wchar_t* unit_name(int r) { return T(kUnit[r]); }
 void unit_open() { Hold h; if (!h.ok) return; auto p = party(); if (std::find(p.begin(), p.end(), g_who) == p.end() && !p.empty()) g_who = p[0]; }
 std::wstring unit_value(int r) {
@@ -147,6 +155,7 @@ void unit_change(int r, int d, int fast) {
         if (n) g_who = p[(i % n + n + d) % n];
         return;
     }
+    if (r == U_FIELD) { if (!field_there()) osd(field_exp_said(0)); else if (backup()) { Hold h; if (h.ok) osd(field_exp_said(field_exp())); } return; }
     if (r > U_HEAL || !tune_ready() || !backup()) return;
     Hold h;
     if (!h.ok) return;
