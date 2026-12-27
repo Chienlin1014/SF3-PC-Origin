@@ -414,7 +414,7 @@ static const uint32_t g_ask = sf3_at(0x0602A084u) + 0x0C;           // X002's se
 // ---- the dispatcher -----------------------------------------------------------------------------------
 void sh2_run(SH2Context& c) {
     setup();
-    static const uint32_t clears = voice_clears();
+    static const uint32_t clears = voice_clears(), title = g_sf3_scenario < 3 ? 0x060FD000u : 0x060F6000u;    // X001, which shows the title
     Loaded* last = nullptr;
     uint32_t as_of = g_arrivals;
     for (bool first = true;; first = false) {
@@ -428,6 +428,7 @@ void sh2_run(SH2Context& c) {
             continue;
         }
         if (SH2_UNLIKELY(pc == g_boot) && !first && c.cpu == 0) sh2_program_start(c, pc);
+        if (SH2_UNLIKELY(pc == title) && c.cpu == 0 && c.imask < 15 && smpc_reset_waits()) { sh2_sleep(c, pc); continue; }
         if (c.cpu == 0) { g_trail[g_trail_n & 63][0] = pc; g_trail[g_trail_n++ & 63][1] = c.pr; if (SH2_UNLIKELY(g_sh2_state_due)) sf3_state_point(c); if (SH2_UNLIKELY(g_calls_to != nullptr)) ++g_calls[{pc, c.pr}]; if (SH2_UNLIKELY(pc == g_ask)) tune_flag(c); if (SH2_UNLIKELY(pc == clears) && voice_end(c)) continue; }
         else {
             g_slave_at = pc;

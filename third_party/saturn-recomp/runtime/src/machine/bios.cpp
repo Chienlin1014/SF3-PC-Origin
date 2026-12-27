@@ -41,6 +41,7 @@ static bool g_pal;                                   // the disc is for Europe (
 static uint32_t g_uint[0x80];                        // SYS_SETUINT's handlers, vectors 0x00-0x7F
 static uint32_t g_uipr[0x20];                        // SYS_CHGUIPR's table: the SCU mask while 0x40+i runs
 static uint8_t g_sem[0x100];
+static uint64_t g_left;                              // the VBlank of the last exit to the system
 
 uint32_t bios_first_read() { return g_first_read; }
 bool bios_pal() { return g_pal; }
@@ -260,7 +261,16 @@ bool bios_call(SH2Context& c, uint32_t addr) {
     }
     case 0x0600026C:
         sat_note("the program called 0x0600026C (the BIOS's exit to the system), from %08X", c.pr);
-        sat_stop("exit to the system");
+        // SF3-PC-Origin: there is no system to go to: the disc starts again, as a console with it in the drive would do.
+        // Not when it leaves at once every time, as with a disc it cannot read.
+        if (g_left && sat_vblanks() - g_left < 60) sat_stop("exit to the system");
+        g_left = sat_vblanks();
+        bios_save();
+        cd_init();
+        onchip_reset(0);
+        video_reboot();
+        bios_boot();
+        sh2_program_start(c, g_first_read);
     default:
         sat_fatal("BIOS service at %08X (%s) not implemented, from %08X", p,
                   slot_name(p) ? slot_name(p) : "unknown", c.pr);

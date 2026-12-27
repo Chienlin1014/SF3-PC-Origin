@@ -166,6 +166,8 @@ struct PadStep { uint64_t vblank; int pad; uint16_t pressed; };   // from VBlank
 std::vector<PadStep> smpc_parse_script(const std::string& spec);  // an --input script or "@FILE", in VBlank order
 bool smpc_press(const std::string& spec, std::string& error);   // "[N.]BUTTON+BUTTON" from this VBlank on
 uint16_t smpc_held();                              // what the first pad held when the game asked last
+void smpc_reset();                    // SF3-PC-Origin: a program starts: whether A+B+C+START did it
+bool smpc_reset_waits();              // ... and its first screen should wait for them to be let go
 void smpc_set_area(char symbol);                   // the disc's first area symbol (J T U B K A E L)
 
 // ---- another program playing the run (agent.cpp) ----------------------------------------

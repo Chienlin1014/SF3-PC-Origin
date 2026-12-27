@@ -661,6 +661,7 @@ void sh2_call_unknown(SH2Context& c, uint32_t addr) {
 void sh2_program_start(SH2Context& c, uint32_t addr) {
     if (c.cpu != 0) sat_fatal("the slave started a program at %08X", addr);
     ++g_starts;
+    smpc_reset();
     sat_note("program start %d at %08X (r4 %08X, r5 %08X)", g_starts, addr, c.r[4], c.r[5]);
     throw ProgramStart{addr};
 }

@@ -187,6 +187,38 @@ static void sample_host() {
 
 uint16_t smpc_held() { return g_script_pressed[0] | g_host_pressed[0]; }
 
+// SF3-PC-Origin: the game starts over on A+B+C+START, and looks once on its way to the title whether START alone is held:
+// scenarios 2 and 3 then go on from the last save. A Saturn took seconds to read that far, so A, B and C had long been let
+// go; here it is half a second, and the four, still held, would have it start over once more. So it does not see them until
+// they are let go, and the title waits for A, B and C as long as START is held, for some seconds at most.
+static const uint16_t kResetKeys = 0x0F00, kResetStart = 0x0800;
+static enum { R_NONE, R_HIDDEN, R_LEFT } g_reset;    // hidden from the game; the same, and nothing waits for them any more
+static uint64_t g_reset_from, g_reset_abc;           // the VBlank it started over at, and the last one with A, B or C held
+
+void smpc_reset() {
+    if ((smpc_held() & kResetKeys) != kResetKeys) return;
+    g_reset = R_HIDDEN;
+    g_reset_from = g_reset_abc = sat_vblanks();
+}
+
+static uint16_t reset_hides(uint16_t held) {
+    if (g_reset == R_NONE) return 0;
+    if (!(held & kResetKeys)) { g_reset = R_NONE; return 0; }
+    if (held & kResetKeys & ~kResetStart) g_reset_abc = sat_vblanks();
+    return kResetKeys;
+}
+
+bool smpc_reset_waits() {
+    static uint64_t shown;                           // since when the game sees START again: it takes some fields to read it
+    if (g_reset == R_HIDDEN) {
+        const uint64_t now = sat_vblanks();
+        if (now - g_reset_abc >= 30) { g_reset = R_NONE; shown = now; return true; }
+        if (now - g_reset_from < 480 && (smpc_held() & kResetStart)) return true;
+        g_reset = R_LEFT;
+    }
+    return shown && (sat_vblanks() - shown < 6 || (shown = 0));
+}
+
 // pad p now, active low: byte 1 RIGHT LEFT DOWN UP START A C B, byte 2 R X Y Z L 1 1 1
 static uint16_t pad_now(int p) {
     while (g_script_pos < g_script.size() && g_script[g_script_pos].vblank <= sat_vblanks() &&
@@ -205,7 +237,9 @@ static uint16_t pad_now(int p) {
             if (g_script_pressed[q]) record_host(sat_vblanks(), q, g_script_pressed[q] = 0);
     }
     sample_host();
-    return (uint16_t)~(g_script_pressed[p] | g_host_pressed[p]) | 0x0007;
+    uint16_t held = g_script_pressed[p] | g_host_pressed[p];
+    if (p == 0) held &= ~reset_hides(held);
+    return (uint16_t)~held | 0x0007;
 }
 
 // the first player on each port
