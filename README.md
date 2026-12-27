@@ -110,6 +110,8 @@
   以環境變數 `SF3_VDP1_CSO`、`SF3_VDP2_CSO`（絕對路徑）指定，兩者的畫面必須逐位元組相同。
   貼圖平滑與智慧放大是 `vdp1.hlsl` 加 `/D TEXTURE` 編的另一份（`SF3_VDP1_SMOOTH_CSO`）；它的顏色是連續值，兩者可差幾個點、每色 2 以內的捨入。
 - `tests/textures.py`：四片的戰鬥、地圖、城鎮與選單：貼圖設為原版時與 1.9.0（`build/native/native190.exe`）逐點相同，另外兩種只改到立體模型（約 15 秒）。
+- `tests/convert_all.py`：啟動畫面的「全部轉換…」（`runtime/native/launcher.cpp`）：操作真正的程式，結果與逐片轉換逐位元組相同，另含重複、外來與損壞的映像檔、取消、關閉視窗、換片（約兩分鐘，需要 `dist/SF3-PC-Origin`）。
+  不用真的光碟機：`SF3_TEST_DRIVES=資料夾|資料夾` 以放著 .cue 的資料夾代替光碟機，`SF3_LAUNCHER_ALL=映像檔|映像檔` 等於在對話框裡選好。
 
 ## 翻譯
 
