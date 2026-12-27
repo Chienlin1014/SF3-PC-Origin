@@ -529,7 +529,8 @@ static void command() {
         break;
     }
     case 0x50: answer(status_hi(), (uint16_t)g_free.size(), 0x1800, kBlocks); g_hirq |= CMOK; break;
-    case 0x51: answer(status_hi(), 0, 0, (uint16_t)(f < kParts ? g_part[f].size() : 0)); g_hirq |= CMOK; break;
+    case 0x51:                                  // SF3-PC-Origin: none yet while the last file's colours wait to be copied
+        answer(status_hi(), 0, 0, (uint16_t)(f < kParts && !sf3_disc_waits() ? g_part[f].size() : 0)); g_hirq |= CMOK; break;
     case 0x52: {                                // Calculate Actual Size (words)
         g_calcsize = 0;
         for (int b : pick(f, cr2, cr4)) { (void)b; g_calcsize += g_getlen / 2; }

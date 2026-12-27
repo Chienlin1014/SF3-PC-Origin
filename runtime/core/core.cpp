@@ -4,6 +4,7 @@
 // Copyright (c) 2026 Samuele Voltan, Copyright (c) 2026 Callum Jenkins; see third_party/saturn-recomp/LICENSE:
 // the memory helpers, the checksum and looking up a module.
 #include "saturn/sh2.h"
+#include "saturn.h"
 #include "sf3.h"
 #include "text.h"
 #include "tune.h"
@@ -264,21 +265,39 @@ void sh2_set_boot(uint32_t entry) { g_boot = entry; }
 // The game lists copies to the display chip to be made at the next vertical blank, and meanwhile unpacks the next picture into
 // the memory such a copy is to come from, trusting that this takes longer. It does not when the CPU is hurried, and then the
 // colours of one picture were lost under the next. So while copies wait the game runs at its own pace (sf3_cpu).
-// The routine that lists them is the same on every disc; it says where their number is kept.
-bool sf3_copies_wait() {
-    static uint32_t count;
+// The routine that lists them is the same on every disc; it says where their number is kept, and where they come from and go to.
+static uint32_t g_copies, g_copies_from;
+static bool copies_known() {
+    uint32_t& count = g_copies;
     if (!count) {
         static const uint16_t code[] = {0x0002, 0xC9F0, 0x6703, 0x4709, 0x4709, 0x0002, 0xCBF0, 0x400E, 0xD30F, 0x6232, 0xE113, 0x3217, 0x8D0C, 0x6023, 0x4008};
         for (uint32_t a = 0x06004000; a < 0x06024000 && !count; a += 2) {
             uint32_t i = 0;
             while (i < std::size(code) && ld16(a + i * 2) == code[i]) ++i;
             if (i < std::size(code)) continue;
-            const uint32_t at = ld32(((a + 0x10 + 4) & ~3u) + (code[8] & 0xFFu) * 4);
-            if (SH2_IS_WRAM_H(at) && !(at & 3)) count = at;
+            const uint32_t pool = ((a + 0x10 + 4) & ~3u) + (code[8] & 0xFFu) * 4, at = ld32(pool);
+            if (SH2_IS_WRAM_H(at) && !(at & 3)) { count = at; g_copies_from = ld32(pool + 4); }
         }
-        if (!count) return true;                                        // not known: the safe side
     }
-    return ld32(count) != 0;
+    return count != 0;
+}
+bool sf3_copies_wait() { return !copies_known() || ld32(g_copies) != 0; }      // not known: the safe side
+
+// The same happens at any pace while a fight is loaded: the colours of the ground are listed, and the trees that stand on it
+// are unpacked over them. On the Saturn those had to come from the disc first. Here they are read already, so when it was not
+// yet time for the copy the ground had the trees' dots for colours: black with white spots. So the drive says that nothing has
+// come yet (cdblock.cpp) while a copy waits whose source is in the low work RAM, where files are read to and unpacked.
+bool sf3_disc_waits() {
+    static uint64_t since, last;
+    if (!copies_known()) return false;
+    const uint32_t n = ld32(g_copies);
+    bool due = false;
+    for (uint32_t i = 0; i < n && i < 20 && !due; ++i) due = SH2_IS_WRAM_L(ld32(g_copies_from + i * 4));
+    const uint64_t now = sat_vblanks();
+    if (!due) { last = 0; return false; }
+    if (!last || now < last || now > last + 1) since = now;             // the first question in a row
+    last = now;
+    return now - since < 3;                                             // they are always made at the next blank; never wait for good
 }
 
 // A button held down counts again after 20 fields and then every 6. When the game goes faster than the Saturn those are over
