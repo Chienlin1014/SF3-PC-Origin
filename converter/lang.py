@@ -89,7 +89,7 @@ def main(patch, cue, disc):
                 # the patch changed the naming screen's pages of letters; here they are the disc's own
                 line = show(seq).replace('漢字一', '平假名').replace('漢字二', '片假名') if n == 0 else show(seq)
                 line = line.replace('C0MPLETE', 'COMPLETE')        # the patch's letter O was a character
-                t[n << 8 | i] = new = wording.retold(line) or wording.fix(line)
+                t[n << 8 | i] = new = wording.placed(key, n << 8 | i, wording.retold(line) or wording.fix(line))
                 if new != line: changed[line] = new
         # code 1A: the three heroes' names in one, two letters, one and two of them (a letter and its voice mark are one)
         if len(a['banks']) > 1 and all(a['banks'][1][first + k] and max(a['banks'][1][first + k]) < 0x100 for k in (julian, 20, 0)):
