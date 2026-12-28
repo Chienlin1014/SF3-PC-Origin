@@ -2,6 +2,7 @@
 // routine then adds up what is worn. The saves are copied before the first change, and one button takes everything back.
 #include "party_window.h"
 #include "tune_menu.h"
+#include "sf3.h"
 #include "tune.h"
 #include "ui.h"
 #include <commctrl.h>
@@ -27,7 +28,7 @@ const Number kNumber[] = {
 const int kNumbers = (int)std::size(kNumber), kAbility = 13, kResist = 7;
 
 enum Id { I_WHO = 100, I_ABOUT, I_GOLD, I_ENEMIES, I_TAB, I_NOTE, I_HEAL, I_BACK, I_CLOSE, I_WEAPON_SPELL, I_STRIKE, I_PANEL, I_NO_FRIENDS, I_FIELD_EXP,
-          I_NUM = 200, I_WORN = 250, I_ITEM = 300, I_BROKEN = 310, I_SPELL = 320, I_SPELL_LEVEL = 330, I_KIND = 340, I_SKILL = 350, I_POINTS = 360, I_ARTS = 370,
+          I_NUM = 200, I_WORN = 250, I_ITEM = 300, I_BROKEN = 310, I_SPELL = 320, I_SPELL_LEVEL = 330, I_KIND = 340, I_SKILL = 350, I_POINTS = 360, I_ARTS = 370, I_EFFECTS = 380,
           I_FRIEND = 400, I_FRIEND_NAME = 500, I_STEP = 600, I_SPIN = 1000 };       // I_SPIN + the number it turns
 const wchar_t* const kStep[5] = {L"", L"友情關係", L"信賴關係", L"心領神會", L"心心相印"};       // as the game says it
 
@@ -78,11 +79,52 @@ void add(HWND c, const std::wstring& s, int v) { SendMessageW(c, CB_SETITEMDATA,
 int picked(HWND c) { int i = (int)SendMessageW(c, CB_GETCURSEL, 0, 0); return i < 0 ? -1 : (int)SendMessageW(c, CB_GETITEMDATA, (WPARAM)i, 0); }
 
 std::wstring name_or(int of, int n) { std::wstring s = game_name(of, n); return s.empty() ? T(L"編號 ") + std::to_wstring(n) : s; }
+// What a thing gives whoever wears it. In a list: what it adds and teaches; in full, for the one who wears it, also the rest.
+std::wstring item_effects(int i, int who) {
+    const Item t = item_get(i);
+    std::wstring s;
+    if (t.kind < 10) return s;
+    auto say = [&](const std::wstring& a) { s += (s.empty() ? std::wstring() : std::wstring(L"、")) + a; };
+    auto plus = [](int v) { return (v < 0 ? L" " : L" +") + std::to_wstring(v); };
+    const bool full = who >= 0;
+    int sum[23] = {}, art = 0, row = 0, skill = 0;
+    for (int k = 14; k < 22; k += 2) {
+        const int what = item_byte(i, k), v = item_byte(i, k + 1);
+        if (what == 17) row = v; else if (what == 18) art = v; else if (what < 22) sum[what] += (int8_t)v;
+        if (what == 21) sum[22] = 1;                        // its number is 0
+    }
+    sum[1] += t.attack; sum[2] += (int8_t)item_byte(i, 7);
+    if (full) for (int k = 0; k < 4; ++k) if (unit_get(who, AT_SKILL + k * 4) == t.kind) skill = std::clamp(unit_get(who, AT_SKILL + k * 4 + 1), 0, 3);
+    const wchar_t* const what[] = {L"", T(L"攻擊"), T(L"防禦"), T(L"敏捷"), T(L"移動"), T(L"運"), L"", T(L"每回合 HP"), T(L"每回合 MP")};
+    for (int k = 1; k < 9; ++k) if (sum[k] && *what[k] && (full || k > 1 || !t.weapon)) say(what[k] + plus(sum[k]));
+    if (sum[19]) say(T(L"會心") + plus(sum[19]));
+    if (sum[20]) say(T(L"反擊") + plus(sum[20]) + (g_sf3_scenario > 1 ? T(L"（原版未生效）") : L""));       // the later scenarios' routine passes it over
+    for (int k = 0; k < kResist; ++k) if (const int v = sum[9 + k]) {       // those alike are said together
+        std::wstring n;
+        for (int j = k; j < kResist; ++j) if (sum[9 + j] == v) { n += (n.empty() ? L"" : L"・") + std::wstring(T(kNumber[kAbility + j].name)); sum[9 + j] = 0; }
+        say(n + T(L"抗性") + plus(v));
+    }
+    if (art) say(T(L"必殺技 ") + name_or(N_ART, art));
+    int spell, level;
+    if (row && item_spell(row, skill, spell, level)) say(T(L"學會魔法 ") + name_or(N_SPELL, spell) + (full ? T(L" 等級 ") + std::to_wstring(level) : L""));
+    if (full) {
+        static const int kStrength[4][5] = {{0, 0, 0, 0, 0}, {0, 2, 3, 3, 4}, {0, 4, 5, 6, 8}, {0, 6, 8, 12, 16}};     // X013's, the same on every disc
+        if (const int v = kStrength[skill][std::min(item_byte(i, 9), 4)]) say(T(L"魔法威力") + plus(v));
+        const wchar_t* const whom[] = {L"", T(L"對斧類"), T(L"對劍類"), T(L"對槍類"), T(L"對飛行"), T(L"對魔獸"), T(L"對邪惡"), T(L"對魔法系"), T(L"對特定強敵")};
+        for (int k : {10, 12}) if (const int a = item_byte(i, k), v = item_byte(i, k + 1); a > 0 && a < 9 && v) say(whom[a] + plus(v) + L"%");
+        if (const int r = item_byte(i, 5); t.weapon && r > 0x11) say(T(L"射程 ") + std::to_wstring(r & 15) + L"～" + std::to_wstring(r >> 4));
+        if (item_byte(i, 3) & 2) say(T(L"使用時 ") + name_or(N_SPELL, item_byte(i, 22)) + T(L" 等級 ") + std::to_wstring(item_byte(i, 23)));
+    }
+    if (item_byte(i, 3) & 1) say(T(L"詛咒"));
+    if (sum[22]) say(T(L"抑制武器的詛咒"));
+    return s;
+}
 std::wstring item_text(int i) {
     Item t = item_get(i);
-    std::wstring s = name_or(N_ITEM, i);
-    if (t.weapon) return s + L"（" + game_name(N_WEAPON, t.kind) + T(L"・攻擊 ") + std::to_wstring(t.attack) + L"）";
-    return s + (t.kind == 1 ? t.key ? T(L"（重要物品）") : T(L"（道具）") : t.kind ? T(L"（飾品）") : L"");
+    std::wstring s = name_or(N_ITEM, i), e = item_effects(i, -1);
+    if (!e.empty()) e = L"　" + e;
+    if (t.weapon) return s + L"（" + game_name(N_WEAPON, t.kind) + T(L"・攻擊 ") + std::to_wstring(t.attack) + L"）" + e;
+    return s + (t.kind == 1 ? t.key ? T(L"（重要物品）") : T(L"（道具）") : t.kind ? T(L"（飾品）") : L"") + e;
 }
 void pick(HWND c, int v, std::wstring (*name)(int)) {        // what the game has but the list does not is put at its end
     int n = (int)SendMessageW(c, CB_GETCOUNT, 0, 0);
@@ -114,7 +156,10 @@ void show() {                                               // with the game hel
         Button_SetCheck(at(I_BROKEN + i), v & kItemBroken ? BST_CHECKED : BST_UNCHECKED);
         EnableWindow(at(I_BROKEN + i), v & 0x1FF);
     }
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 2; ++i) text(I_EFFECTS + i, item_effects(unit_get(g_who, AT_WORN + i * 2, 2) & 0x1FF, g_who));
+    int ws, wl;
+    const bool worn = unit_worn_spell(g_who, ws, wl);       // then the fourth place is not the player's to choose
+    for (int i = 0; i < 4; ++i) {
         int s = unit_get(g_who, AT_SPELL + i * 2), l = unit_get(g_who, AT_SPELL + i * 2 + 1), n = std::max(spell_levels(s), s ? l : 0);
         pick(at(I_SPELL + i), s, [](int v) { return name_or(N_SPELL, v); });
         HWND c = at(I_SPELL_LEVEL + i);
@@ -123,10 +168,19 @@ void show() {                                               // with the game hel
             for (int k = 1; k <= n; ++k) add(c, T(L"等級 ") + std::to_wstring(k), k);
         }
         SendMessageW(c, CB_SETCURSEL, (WPARAM)(l - 1), 0);
-        EnableWindow(c, s != 0);
+        EnableWindow(c, s != 0 && (i < 3 || !worn));
     }
-    int ws = unit_get(g_who, AT_SPELL + 6);
-    text(I_WEAPON_SPELL, ws ? T(L"武器附帶：") + name_or(N_SPELL, ws) + T(L" 等級 ") + std::to_wstring(unit_get(g_who, AT_SPELL + 7)) : T(L"武器附帶：無"));
+    EnableWindow(at(I_SPELL + 3), !worn);
+    std::wstring hint = T(L"裝備中的武器沒有附帶魔法，第四格可以自己選；換上有附帶魔法的武器時，以武器的為準。");
+    if (!worn && !unit_get(g_who, AT_SPELL)) hint = T(L"遊戲的魔法選單從第一格開始，所以前三格都空著時，在第四格選的魔法會放進第一格。");
+    if (worn) {
+        int by = 0;
+        for (int i = 1; i >= 0; --i) for (int k = 14; k < 22; k += 2) if (const int v = unit_get(g_who, AT_WORN + i * 2, 2) & 0x1FF; item_byte(v, k) == 17) by = v;
+        hint = T(L"第四格是「") + name_or(N_ITEM, by) + T(L"」附帶的魔法，隨裝備而定，不能更改。");
+        if (const int own = unit_get(g_who, AT_OWN_SPELL)) hint += T(L"換下後會恢復自選的「") + name_or(N_SPELL, own) + L"」。";
+    }
+    if (!unit_get(g_who, AT_MP_MAX) && (unit_get(g_who, AT_SPELL) || unit_get(g_who, AT_SPELL + 6))) hint += T(L"最大 MP 是 0，要先在「能力」頁調高才能施放。");
+    text(I_WEAPON_SPELL, hint);
     for (int i = 0; i < 4; ++i) {
         int k = unit_get(g_who, AT_SKILL + i * 4), l = unit_get(g_who, AT_SKILL + i * 4 + 1);
         text(I_KIND + i, k ? game_name(N_WEAPON, k) : L"－");
@@ -244,11 +298,18 @@ void item_set(int slot, int v) {
     } else unit_work_out(g_who);
 }
 void spell_set(int slot, int s, int l) {
+    if (slot == 3 && s && !unit_get(g_who, AT_SPELL)) slot = 0;     // the game's menu begins there
+    if (slot == 3) { unit_own_spell(g_who, s, std::clamp(l, 1, std::max(1, spell_levels(s)))); return; }
     unit_put(g_who, AT_SPELL + slot * 2, 1, s);
     unit_put(g_who, AT_SPELL + slot * 2 + 1, 1, s ? std::clamp(l, 1, std::max(1, spell_levels(s))) : 0);
     int n = 0, all[3][2];
     for (int i = 0; i < 3; ++i) if (int x = unit_get(g_who, AT_SPELL + i * 2)) { all[n][0] = x; all[n++][1] = unit_get(g_who, AT_SPELL + i * 2 + 1); }
     for (int i = 0; i < 3; ++i) { unit_put(g_who, AT_SPELL + i * 2, 1, i < n ? all[i][0] : 0); unit_put(g_who, AT_SPELL + i * 2 + 1, 1, i < n ? all[i][1] : 0); }
+    if (const int own = unit_get(g_who, AT_OWN_SPELL); own && !n) {     // only the fourth is left: it moves up
+        unit_put(g_who, AT_SPELL, 1, own);
+        unit_put(g_who, AT_SPELL + 1, 1, unit_get(g_who, AT_OWN_SPELL + 1));
+        unit_own_spell(g_who, 0, 0);
+    }
 }
 void command(int id, int code, HWND from) {
     if (code == EN_KILLFOCUS && (id == I_GOLD || (id >= I_NUM && id < I_NUM + kNumbers) || (id >= I_POINTS && id < I_POINTS + 4))) { typed(from); return; }
@@ -258,12 +319,12 @@ void command(int id, int code, HWND from) {
         if (id == I_WHO) { Hold h; if (h.ok) { g_who = v; someone(); } }
         else if (id == I_ENEMIES) change([&] { party_enemies_set((int)SendMessageW(from, CB_GETCURSEL, 0, 0)); });
         else if (id >= I_ITEM && id < I_ITEM + 6) change([&] { item_set(id - I_ITEM, v); });
-        else if (id >= I_SPELL && id < I_SPELL + 3) {
+        else if (id >= I_SPELL && id < I_SPELL + 4) {
             bool twice = false;
-            { Hold h; if (h.ok) for (int i = 0; i < 3; ++i) twice |= v && i != id - I_SPELL && unit_get(g_who, AT_SPELL + i * 2) == v; if (h.ok && twice) show(); }
+            { Hold h; if (h.ok) for (int i = 0; i < 4; ++i) twice |= v && i != id - I_SPELL && (i < 3 || IsWindowEnabled(at(I_SPELL + 3))) && unit_get(g_who, AT_SPELL + i * 2) == v; if (h.ok && twice) show(); }
             if (twice) note(T(L"這個魔法已經學會了"));
             else change([&] { spell_set(id - I_SPELL, v, unit_get(g_who, AT_SPELL + (id - I_SPELL) * 2 + 1)); });
-        } else if (id >= I_SPELL_LEVEL && id < I_SPELL_LEVEL + 3) change([&] { unit_put(g_who, AT_SPELL + (id - I_SPELL_LEVEL) * 2 + 1, 1, v); });
+        } else if (id >= I_SPELL_LEVEL && id < I_SPELL_LEVEL + 4) change([&] { if (id == I_SPELL_LEVEL + 3) unit_own_spell(g_who, unit_get(g_who, AT_SPELL + 6), v); else unit_put(g_who, AT_SPELL + (id - I_SPELL_LEVEL) * 2 + 1, 1, v); });
         else if (id >= I_SKILL && id < I_SKILL + 4) change([&] { unit_skill_set(g_who, id - I_SKILL, unit_skill_points((int)SendMessageW(from, CB_GETCURSEL, 0, 0))); });
         return;
     }
@@ -346,39 +407,39 @@ void build() {
     SendMessageW(t, TCM_SETPADDING, 0, MAKELPARAM(S(14), S(4)));
 
     auto group = [](const wchar_t* s, int x, int y, int w, int h, int tab) { make(L"BUTTON", s, BS_GROUPBOX, 0, x, y, w, h, tab, WS_EX_TRANSPARENT); };     // a frame does not wipe its inside: the window must
-    group(T(L"能力"), 24, 82, 290, 456, 0);
+    group(T(L"能力"), 24, 82, 290, 508, 0);
     label(T(L"本身"), 146, 98, 66, 0, 0, SS_CENTER); label(T(L"裝備後"), 236, 98, 60, 0, 0, SS_CENTER);
-    group(T(L"屬性抗性"), 326, 82, 286, 262, 0);
+    group(T(L"屬性抗性"), 326, 82, 286, 294, 0);
     label(T(L"本身"), 438, 98, 66, 0, 0, SS_CENTER); label(T(L"裝備後"), 526, 98, 60, 0, 0, SS_CENTER);
-    group(T(L"戰績與其他"), 326, 352, 286, 186, 0);
+    group(T(L"戰績與其他"), 326, 384, 286, 206, 0);
     for (int i = 0; i < kNumbers; ++i) {
         const Number& f = kNumber[i];
         int k = i < kAbility ? i : i < kAbility + kResist ? i - kAbility : i - kAbility - kResist;
-        int x = i < kAbility ? 38 : 340, y = i < kAbility ? 122 + k * 31 : i < kAbility + kResist ? 122 + k * 31 : 376 + k * 31;
+        int x = i < kAbility ? 38 : 340, y = i < kAbility + kResist ? 122 + k * 35 : 410 + k * 35;
         label(T(f.name), x, y, i < kAbility ? 104 : 90, 0);
         number(I_NUM + i, i < kAbility ? 146 : 438, y, 82, 0);
         if (f.worn) label(L"", i < kAbility ? 236 : 526, y, 60, 0, I_WORN + i, SS_CENTER);
     }
-    label(L"", 340, 446, 262, 0, I_STRIKE);
-    label(T(L"等級只改數字，不會跟著增加能力"), 340, 474, 262, 0);
-    make(L"BUTTON", T(L"場上角色經驗值都設為 99"), WS_TABSTOP, I_FIELD_EXP, 340, 502, 258, 28, 0);
+    label(L"", 340, 482, 262, 0, I_STRIKE);
+    label(T(L"等級只改數字，不會跟著增加能力"), 340, 514, 262, 0);
+    make(L"BUTTON", T(L"場上角色經驗值都設為 99"), WS_TABSTOP, I_FIELD_EXP, 340, 550, 258, 28, 0);
 
-    group(T(L"裝備中"), 24, 82, 350, 90, 1);
-    group(T(L"持有物"), 24, 178, 350, 152, 1);
+    group(T(L"裝備中"), 24, 82, 350, 168, 1);
+    group(T(L"持有物"), 24, 252, 350, 134, 1);
     for (int i = 0; i < 6; ++i) {
         const wchar_t* const what[6] = {T(L"武器"), T(L"飾品"), T(L"一"), T(L"二"), T(L"三"), T(L"四")};
-        int y = i < 2 ? 102 + i * 32 : 200 + (i - 2) * 31;
+        int y = i < 2 ? 102 + i * 82 : 270 + (i - 2) * 28;
         label(what[i], 36, y, 34, 1);
-        list(I_ITEM + i, 72, y, 238, 1);
+        SendMessageW(list(I_ITEM + i, 72, y, 238, 1), CB_SETDROPPEDWIDTH, (WPARAM)S(640), 0);
+        if (i < 2) make(L"STATIC", L"", SS_NOPREFIX, I_EFFECTS + i, 36, y + 28, 334, i ? 34 : 50, 1);
         make(L"BUTTON", T(L"損壞"), WS_TABSTOP | BS_AUTOCHECKBOX, I_BROKEN + i, 318, y, 52, 24, 1);
     }
-    group(T(L"魔法"), 384, 82, 228, 248, 1);
-    for (int i = 0; i < 3; ++i) { list(I_SPELL + i, 396, 106 + i * 36, 118, 1); list(I_SPELL_LEVEL + i, 522, 106 + i * 36, 80, 1); }
-    label(L"", 396, 218, 206, 1, I_WEAPON_SPELL);
-    make(L"STATIC", T(L"武器附帶的魔法隨裝備而定，不能直接更改。"), SS_NOPREFIX, 0, 396, 248, 206, 40, 1);
-    group(T(L"武器熟練度"), 24, 336, 588, 202, 1);
+    group(T(L"魔法"), 384, 82, 228, 304, 1);
+    for (int i = 0; i < 4; ++i) { list(I_SPELL + i, 396, 106 + i * 36, 118, 1); list(I_SPELL_LEVEL + i, 522, 106 + i * 36, 80, 1); }
+    make(L"STATIC", L"", SS_NOPREFIX, I_WEAPON_SPELL, 396, 252, 206, 128, 1);
+    group(T(L"武器熟練度"), 24, 390, 588, 200, 1);
     for (int i = 0; i < 4; ++i) {
-        int y = 360 + i * 34;
+        int y = 412 + i * 34;
         label(L"", 36, y, 52, 1, I_KIND + i);
         HWND c = list(I_SKILL + i, 90, y, 82, 1);
         for (int l = 0; l < 4; ++l) SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)(T(L"等級 ") + std::to_wstring(l)).c_str());
@@ -386,16 +447,16 @@ void build() {
         number(I_POINTS + i, 220, y, 80, 1);
         label(L"", 312, y, 292, 1, I_ARTS + i, SS_ENDELLIPSIS);
     }
-    label(T(L"經驗 70、150、250 分別升到等級 1、2、3，必殺技會一起學會或忘記"), 36, 500, 560, 1);
+    label(T(L"經驗 70、150、250 分別升到等級 1、2、3，必殺技會一起學會或忘記"), 36, 552, 560, 1);
 
     label(T(L"與同軍夥伴的友情值"), 640, 50, 240, -1);
-    g_panel = make(L"SF3-PC-OriginPanel", L"", WS_VSCROLL | WS_CLIPCHILDREN, I_PANEL, 636, 78, 246, 436, -1, WS_EX_CLIENTEDGE | WS_EX_CONTROLPARENT);
-    label(T(L"10 友情　20 信賴　30 心領神會　45 心心相印"), 636, 520, 250, -1, 0, SS_CENTER);
+    g_panel = make(L"SF3-PC-OriginPanel", L"", WS_VSCROLL | WS_CLIPCHILDREN, I_PANEL, 636, 78, 246, 488, -1, WS_EX_CLIENTEDGE | WS_EX_CONTROLPARENT);
+    label(T(L"10 友情　20 信賴　30 心領神會　45 心心相印"), 636, 572, 250, -1, 0, SS_CENTER);
 
-    label(T(L"改的是目前的進度，存檔後才會寫進存檔"), 14, 560, 520, -1, I_NOTE, SS_ENDELLIPSIS);
-    make(L"BUTTON", T(L"HP、MP 全滿"), WS_TABSTOP, I_HEAL, 548, 556, 104, 32);
-    make(L"BUTTON", T(L"全部還原"), WS_TABSTOP, I_BACK, 660, 556, 104, 32);
-    make(L"BUTTON", T(L"關閉"), WS_TABSTOP, I_CLOSE, 772, 556, 110, 32);
+    label(T(L"改的是目前的進度，存檔後才會寫進存檔"), 14, 612, 520, -1, I_NOTE, SS_ENDELLIPSIS);
+    make(L"BUTTON", T(L"HP、MP 全滿"), WS_TABSTOP, I_HEAL, 548, 608, 104, 32);
+    make(L"BUTTON", T(L"全部還原"), WS_TABSTOP, I_BACK, 660, 608, 104, 32);
+    make(L"BUTTON", T(L"關閉"), WS_TABSTOP, I_CLOSE, 772, 608, 110, 32);
 }
 void fill_lists() {
     for (int i = 0; i < (int)g_party.size(); ++i) add(at(I_WHO), party_name(g_party[i]), g_party[i]);
@@ -403,7 +464,7 @@ void fill_lists() {
     for (int i = 1; i < item_count(); ++i) if (Item t = item_get(i); t.kind && !game_name(N_ITEM, i).empty()) all.push_back({t.kind == 1 ? t.key ? 900000 : 0 : (t.weapon ? 1 + t.kind : 1 + 0x7A) * 1000 + (t.weapon ? t.attack : 0), i});
     std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.first < b.first; });
     for (int k = 2; k < 6; ++k) { add(at(I_ITEM + k), T(L"（空）"), 0); for (auto& [_, i] : all) add(at(I_ITEM + k), item_text(i), i); }
-    for (int k = 0; k < 3; ++k) { add(at(I_SPELL + k), T(L"（無）"), 0); for (int s = 1; s < 80; ++s) if (spell_levels(s)) add(at(I_SPELL + k), name_or(N_SPELL, s), s); }
+    for (int k = 0; k < 4; ++k) { add(at(I_SPELL + k), T(L"（無）"), 0); for (int s = 1; s < 80; ++s) if (spell_levels(s)) add(at(I_SPELL + k), name_or(N_SPELL, s), s); }
 }
 
 LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
@@ -459,7 +520,7 @@ void party_window_open(HWND owner, void (*closed)()) {
     int sw = mon.rcWork.right - mon.rcWork.left, sh = mon.rcWork.bottom - mon.rcWork.top;
     g_dpi = (int)GetDpiForWindow(owner);
     RECT r;
-    auto size = [&] { r = {0, 0, S(896), S(600)}; AdjustWindowRectExForDpi(&r, WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME, GetDpiForWindow(owner)); };
+    auto size = [&] { r = {0, 0, S(896), S(652)}; AdjustWindowRectExForDpi(&r, WS_CAPTION | WS_SYSMENU, FALSE, WS_EX_DLGMODALFRAME, GetDpiForWindow(owner)); };
     for (size(); g_dpi > 72 && (r.right - r.left > sw || r.bottom - r.top > sh); size()) g_dpi -= 4;     // a small screen: everything smaller
     int ww = r.right - r.left, wh = r.bottom - r.top;
     RECT o;

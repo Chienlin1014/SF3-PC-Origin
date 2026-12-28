@@ -1146,6 +1146,7 @@ void host_pace(uint64_t now) {
     const int speed = g_speed;                          // of the field that has just ended
     speed_choose();
     sf3_repeat_waits(g_speed);
+    unit_spells_keep();
     if (g_cfg.headless) return;
     static LARGE_INTEGER freq;
     static double due;

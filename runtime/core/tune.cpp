@@ -193,7 +193,37 @@ static int run(int of, int a, int b = 0) {
     sh2_mem_write(lo, keep, n);
     return (int)c.r[0];
 }
-void unit_work_out(int who) { run(SV_WORK_OUT, who); }
+
+// The fourth spell is what a weapon teaches: the routine that adds up what is worn empties its place and then fills it, if the weapon
+// has one. The player may choose one for whom it stays empty. It is kept in the two last bytes of the name's fifteen, which no name
+// reaches (eight are the most), so it is in every save, and is put into the place again whenever that has been emptied. The game's menu
+// begins at the first place even if that is empty, and would cast nothing at all: so there has to be one in it.
+static void own_spell(int who) {
+    const uint32_t u = unit(who);
+    const int s = ld8(u + AT_OWN_SPELL), l = ld8(u + AT_OWN_SPELL + 1);
+    if (!s || !ld8(u + AT_SPELL) || ld8(u + AT_SPELL + 6) || ld8(u + AT_OWN_SPELL - 1) || !ld8(u) || l < 1 || l > spell_levels(s)) return;
+    st8(u + AT_SPELL + 7, (uint32_t)l);
+    st8(u + AT_SPELL + 6, (uint32_t)s);
+}
+void unit_spells_keep() {
+    bool any = false;
+    for (int i = 0; i < kUnitCount && !any; ++i) any = ld8(unit(i) + AT_OWN_SPELL) && !ld8(unit(i) + AT_SPELL + 6);
+    if (any) for (int i : party()) own_spell(i);
+}
+void unit_work_out(int who) { run(SV_WORK_OUT, who); own_spell(who); }
+bool unit_worn_spell(int who, int& spell, int& level) {
+    uint8_t keep[kUnitSize];
+    sh2_mem_read(unit(who), keep, kUnitSize);
+    run(SV_WORK_OUT, who);
+    spell = unit_get(who, AT_SPELL + 6); level = unit_get(who, AT_SPELL + 7);
+    sh2_mem_write(unit(who), keep, kUnitSize);
+    return spell != 0;
+}
+void unit_own_spell(int who, int spell, int level) {
+    unit_put(who, AT_OWN_SPELL, 1, spell);
+    unit_put(who, AT_OWN_SPELL + 1, 1, spell ? level : 0);
+    unit_work_out(who);
+}
 bool unit_can_wear(int who, int item) { return run(SV_CAN_WEAR, who, item) == 0; }
 
 // Weapon skill: four of a kind, a level, and two bytes of points. X031 has where the levels begin and, for each character and
@@ -236,6 +266,17 @@ Item item_get(int item) {
     uint32_t a = list_of(SV_ITEM) + (uint32_t)(item & 0x1FF) * 24;
     int kind = ld8(a + 2);
     return {kind, (int8_t)ld8(a + 6), kind >= 10 && kind < 0x7A, kind == 1 && (ld8(a + 3) & 0x20)};
+}
+int item_byte(int item, int at) { return ld8(list_of(SV_ITEM) + (uint32_t)(item & 0x1FF) * 24 + at); }
+bool item_spell(int row, int skill, int& spell, int& level) {      // the routine that adds up has the list: five bytes each, the spell and its level by the skill's
+    const uint32_t from = ld32(service(SV_WORK_OUT) + 8);
+    for (uint32_t a = from; a < from + 0x300; a += 2) {
+        if (ld16(a) != 0x4108 || ld16(a + 2) != 0x313C || ld16(a + 4) >> 12 != 0xD) continue;       // times 4, and once more
+        const uint32_t r = ld32(((a + 4) & ~3u) + 4 + (ld16(a + 4) & 0xFF) * 4) + (uint32_t)row * 5;
+        spell = ld8(r); level = ld8(r + 1 + std::clamp(skill, 0, 3));
+        return spell && level;
+    }
+    return false;
 }
 int spell_levels(int s) {                       // the last ones are summoned, or came with the later scenarios
     if (s < 1 || (s > 21 && s < 38) || s > 71 || (s > 41 && s < 52) || (s > 55 && s < 62) || s == 66 || s == 69) return 0;

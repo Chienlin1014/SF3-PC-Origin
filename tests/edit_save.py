@@ -13,19 +13,19 @@ assert s.party(122); s.pick(100, 0)
 for i in range(22): s.type(200 + i, int(s.text(200 + i)) + (0 if i in (3, 5) else 1))
 s.click(106); s.type(102, 54321)
 s.pick(300, len(s.combo(300)) - 1); s.pick(301, 1); s.pick(302, '天使之羽'); s.pick(303, '祕銀'); s.click(312, 1)
-s.pick(320, '治療'); s.pick(330, 3); s.pick(321, '火焰'); s.pick(331, 1); s.type(360, 160); s.pick(351, 3)
+s.pick(320, '治療'); s.pick(330, 3); s.pick(321, '火焰'); s.pick(331, 1); s.pick(300, '鋼鐵長劍'); s.pick(323, '支援'); s.pick(333, 1); s.type(360, 160); s.pick(351, 3)       # the fourth spell of one's own choice
 n = 0
 while s.item(400 + n): s.type(400 + n, 45 - n); n += 1
-print(s.cur(100), [s.cur(300 + i) for i in range(6)], [s.cur(320 + i) for i in range(3)], [s.text(370 + i) for i in range(4)], 'friends', n)
+print(s.cur(100), [s.cur(300 + i) for i in range(6)], [s.cur(320 + i) for i in range(4)], [s.text(370 + i) for i in range(4)], 'friends', n)
 s.click(108); time.sleep(.5)
 t = time.time()
 for at in (20, 200, 400, 600, 800, 1000): time.sleep(max(0, at / 60 - (time.time() - t))); key(0x43)
 time.sleep(6); assert s.party(122)                    # the same window again, for what the game has now
-now = [s.text(i) for i in (*range(200, 222), *range(360, 364), *range(370, 374), *range(400, 400 + n), 102)] + [s.cur(i) for i in (*range(300, 306), *range(320, 323), *range(330, 333))]
+now = [s.text(i) for i in (*range(200, 222), *range(360, 364), *range(370, 374), *range(400, 400 + n), 102)] + [s.cur(i) for i in (*range(300, 306), *range(320, 324), *range(330, 334))]
 s.click(108); time.sleep(.5); u.PostMessageW(s.h, 0x10, 0, 0); print('exit', s.p.wait(15))
 shutil.copy(D + '/saves/SF3.bup', 'build/play/edit.bup')
 subprocess.run([sys.executable, '-X', 'utf8', 'tests/play.py', '-', 'editld', '4200', '900:START 1500:START 1800:START 2100:START MASH:C:90', '350', '--save', R + '/build/play/edit.bup'], capture_output=True)
 s = Game('3', 'editld'); time.sleep(1.5); assert s.party(122); s.pick(100, 0)
-then = [s.text(i) for i in (*range(200, 222), *range(360, 364), *range(370, 374), *range(400, 400 + n), 102)] + [s.cur(i) for i in (*range(300, 306), *range(320, 323), *range(330, 333))]
+then = [s.text(i) for i in (*range(200, 222), *range(360, 364), *range(370, 374), *range(400, 400 + n), 102)] + [s.cur(i) for i in (*range(300, 306), *range(320, 324), *range(330, 334))]
 print('loaded again:', 'the same, %d values' % len(now) if now == then else [(i, a, b) for i, (a, b) in enumerate(zip(now, then)) if a != b])
 print('backups', [x[len(D):] for x in glob.glob(D + '/saves/backup/*/*')])
