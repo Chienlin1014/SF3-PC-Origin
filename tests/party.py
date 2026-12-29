@@ -7,7 +7,7 @@ def key(v): u.PostMessageW(s.h, 0x100, v, 0); time.sleep(.05); u.PostMessageW(s.
 def every(): return [s.text(i) for i in (*range(200, 222), *range(360, 364), *range(370, 374), 380, 381, 109, 102)] + [s.cur(i) for i in (*range(300, 306), *range(320, 324), *range(330, 334))]
 def there(): time.sleep(.4); s.w = s.find('SF3-PC-OriginParty'); return bool(s.w)
 u.PostMessageW(s.h, 0x111, 121, 0); time.sleep(.4)         # the page with the numbers, down to the characters, Enter
-for _ in range(10): key(0x28)
+for _ in range(11): key(0x28)
 key(0x0D); print('from the menu', there()); assert s.w
 s.pick(100, 0); a = every(); s.shot('party%s-a.png' % n)
 hand = next(i for i in range(4) if s.cur(300).split('（')[1].startswith(s.text(340 + i))); up = []       # the level with the weapon in hand adds to the attack

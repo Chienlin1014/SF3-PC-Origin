@@ -11,6 +11,7 @@ struct Tune {                   // as the disc has it; the window takes the play
     int skill = 1;              // times the points an action in battle gives to the skill with the weapon
     int keep = 0;               // 1: a failed roll at the highest friendship takes nothing away
     int growth = 0;             // 1: a level gives the most the original could roll
+    int uncurse = 0;            // 1: cursed weapons and accessories do the party no harm
     int blood = 0;              // 1: scenario 2's temple battle asks whether the Blood Rain force are enemies (blood.cpp)
     int fix = 0;                // 1: the wrong numbers in Garosh's and Bernard's growth are put right, and the order of the enemies' strengths
 };
@@ -54,6 +55,8 @@ void unit_work_out(int who);                    // what is worn, added by the ga
 bool unit_worn_spell(int who, int& spell, int& level);  // the fourth spell, which what is worn gives; false: it gives none
 void unit_own_spell(int who, int spell, int level);     // one of the player's choice for that place (0: none), there while nothing worn gives one
 void unit_spells_keep();                        // each field: the game's routine empties the place whenever it adds up what is worn
+void curses_keep();                             // each field: the marks of the cursed things, by the player's choice
+bool item_cursed(int item);                     // as the disc has it, whatever the choice
 bool unit_can_wear(int who, int item);          // by the game's own rule: the kinds of weapon, the class, the rank
 int  unit_skill_level(int points);              // 0 to 3
 int  unit_skill_points(int level);              // where it begins

@@ -45,7 +45,7 @@ static bool backup() {                              // false: it could not be ma
 bool tune_backup() { return backup(); }
 
 // ---- the page ----------------------------------------------------------------------------------------------------
-static const wchar_t* const kName[T_ROWS] = {L"戰鬥獲得的經驗值", L"戰鬥獲得的金錢", L"同伴好感度增加", L"武器熟練度增加", L"摯友判定失敗時", L"升級時的能力成長", L"原版資料錯誤", L"隱藏挑戰：血雨部隊",
+static const wchar_t* const kName[T_ROWS] = {L"戰鬥獲得的經驗值", L"戰鬥獲得的金錢", L"同伴好感度增加", L"武器熟練度增加", L"摯友判定失敗時", L"升級時的能力成長", L"原版資料錯誤", L"詛咒的武器與飾品", L"隱藏挑戰：血雨部隊",
                                              L"敵人的強度", L"持有金錢", L"角色能力…", L"倍率與成長恢復原版", L"開啟存檔備份資料夾", L"返回"};
 const wchar_t* tune_name(int r) { return T(kName[r]); }
 static const wchar_t* const kNoGame = L"（進入遊戲後才能調整）";
@@ -60,6 +60,7 @@ std::wstring tune_value(int r) {
     case T_KEEP: return g_tune.keep ? T(L"不扣好感度") : T(L"扣 10 點（原版）");
     case T_GROWTH: return g_tune.growth ? T(L"每次都是最大值") : T(L"隨機（原版）");
     case T_FIX: return g_tune.fix ? T(L"修正") : T(L"不修正（原版）");
+    case T_CURSE: return g_tune.uncurse ? T(L"詛咒無效") : T(L"有詛咒（原版）");
     case T_BLOOD: return g_sf3_scenario != 2 ? T(L"（只在第二部）") : g_tune.blood ? T(L"開") : T(L"關（原版）");
     case T_ENEMIES: case T_MONEY: {
         Hold h;
@@ -78,6 +79,7 @@ std::wstring tune_foot(int r) {
     case T_SKILL: return T(L"上限和原版一樣：轉職前 150 點，轉職後約 1000 點");
     case T_GROWTH: return T(L"最大值是原版擲骰能得到的最好結果");
     case T_FIX: return T(L"加洛修與巴納德的成長、敵人「較強」反而比「非常強」更強");
+    case T_CURSE: return T(L"無效時不會無法行動，也能隨時換下；敵人仍受詛咒");
     case T_BLOOD: return T(L"神殿戰開場會問要不要與血雨部隊為敵，選「否」就和原版一樣");
     case T_ENEMIES: {                               // the original has the second and the third the wrong way round (tune_flag)
         const wchar_t* const what[4] = {T(L"原本的敵人"), T(L"攻擊 +25%"), T(L"攻擊 +50%、防禦 +25%"), T(L"攻擊 +50%、防禦 +50%")};
@@ -114,6 +116,7 @@ void tune_change(int r, int d, int fast) {
     case T_KEEP: g_tune.keep ^= 1; break;
     case T_GROWTH: g_tune.growth ^= 1; break;
     case T_FIX: g_tune.fix ^= 1; break;
+    case T_CURSE: g_tune.uncurse ^= 1; break;
     case T_BLOOD: g_tune.blood ^= 1; break;
     case T_ENEMIES: { Hold h; if (h.ok) party_enemies_set(party_enemies() + 4 + d); break; }
     case T_MONEY: { Hold h; static const int by[3] = {100, 1000, 10000}; if (h.ok) party_gold_add(d * by[fast]); break; }

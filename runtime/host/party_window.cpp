@@ -115,7 +115,7 @@ std::wstring item_effects(int i, int who) {
         if (const int r = item_byte(i, 5); t.weapon && r > 0x11) say(T(L"射程 ") + std::to_wstring(r & 15) + L"～" + std::to_wstring(r >> 4));
         if (item_byte(i, 3) & 2) say(T(L"使用時 ") + name_or(N_SPELL, item_byte(i, 22)) + T(L" 等級 ") + std::to_wstring(item_byte(i, 23)));
     }
-    if (item_byte(i, 3) & 1) say(T(L"詛咒"));
+    if (item_cursed(i)) say(g_tune.uncurse ? T(L"詛咒（已設為無效）") : T(L"詛咒"));
     if (sum[22]) say(T(L"抑制武器的詛咒"));
     return s;
 }

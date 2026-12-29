@@ -17,7 +17,7 @@
 
 Tune g_tune;
 static const struct { const char* name; int Tune::*v; int lo, hi; } all[] = {{"exp", &Tune::exp, 100, 1000}, {"gold", &Tune::gold, 100, 300},
-    {"friends", &Tune::friends, 1, 3}, {"skill", &Tune::skill, 1, 3}, {"keep", &Tune::keep, 0, 1}, {"growth", &Tune::growth, 0, 1}, {"fix", &Tune::fix, 0, 1}, {"blood", &Tune::blood, 0, 1}};
+    {"friends", &Tune::friends, 1, 3}, {"skill", &Tune::skill, 1, 3}, {"keep", &Tune::keep, 0, 1}, {"growth", &Tune::growth, 0, 1}, {"fix", &Tune::fix, 0, 1}, {"uncurse", &Tune::uncurse, 0, 1}, {"blood", &Tune::blood, 0, 1}};
 std::string tune_text() {
     std::string s;
     for (auto& a : all) s += (s.empty() ? "" : ",") + std::string(a.name) + "=" + std::to_string(g_tune.*a.v);
@@ -277,6 +277,42 @@ bool item_spell(int row, int skill, int& spell, int& level) {      // the routin
         return spell && level;
     }
     return false;
+}
+
+// Curses. An item's mark (bit 0 of its fourth byte) is asked by whatever puts things on and takes them off, by the shops and the church; and
+// the routine that adds up what is worn makes of it bit 0 of a character's +0xA6, for which X013 has every fourth action fail. Bit 7 there is
+// from what holds a curse down. Where the player wants no curses the marks are taken off the list, which X002 keeps in memory, and put back
+// when the choice is taken back; a quick save has the list in it, so this looks at every field. The enemies who wear such things (the 60
+// before the party) stay as they were, or they would be the stronger for it.
+static const short kCursed[] = {78, 79, 119, 125, 143, 148, 160, 174, 187, 200, 201, 290, 293};
+bool item_cursed(int item) {
+    if ((item == 125 && g_sf3_scenario > 1) || ((item == 200 || item > 255) && g_sf3_scenario < 3)) return false;
+    return std::find(std::begin(kCursed), std::end(kCursed), item) != std::end(kCursed);
+}
+static uint32_t curse_worn(uint32_t u) {
+    uint32_t v = 0;
+    for (int s = 0; s < 2; ++s) if (const int i = ld16(u + AT_WORN + s * 2) & 0x1FF; i) {
+        if (item_cursed(i)) v |= 1;
+        for (int k = 14; k < 22; k += 2) if (item_byte(i, k) == 21) v |= 0x80;
+    }
+    return v;
+}
+void curses_keep() {
+    static const uint32_t kState = 0xA6, kFoes = kUnits - 60 * kUnitSize;
+    const char* m = sh2_loaded_name(sf3_at(0x0602A084u));
+    if (!m || std::strcmp(m, "X002")) return;
+    const uint32_t list = list_of(SV_ITEM), want = g_tune.uncurse ? 0 : 1;
+    bool turned = false;
+    for (int i : kCursed) if (item_cursed(i)) {
+        const uint32_t a = list + (uint32_t)i * 24 + 3, v = ld8(a);
+        if ((v & 1) != want && (v & ~3u) == 0x10) { st8(a, v ^ 1); turned = true; }
+    }
+    if (want && !turned) return;                    // as the original has it: nothing to do
+    for (uint32_t u = kFoes; u < kUnits + 60 * kUnitSize; u += kUnitSize) {
+        if (!ld8(u)) continue;
+        const uint32_t v = ld8(u + kState), to = want || u < kUnits ? v | curse_worn(u) : v & ~1u;
+        if (to != v) st8(u + kState, to);
+    }
 }
 int spell_levels(int s) {                       // the last ones are summoned, or came with the later scenarios
     if (s < 1 || (s > 21 && s < 38) || s > 71 || (s > 41 && s < 52) || (s > 55 && s < 62) || s == 66 || s == 69) return 0;
