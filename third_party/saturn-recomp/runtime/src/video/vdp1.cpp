@@ -30,6 +30,7 @@
 // framebuffer it shows as it shows it; manual mode changes frame when FCT is
 // 1 and erases in the next field when FCT is 0. The erase writes EWDR over EWLR-EWRR. The CPU sees
 // the framebuffer being drawn.
+#include "room.h"
 #include "vdp1.h"      // SF3-PC-Origin: our renderer's
 #include "saturn.h"
 #include "state.h"
@@ -338,27 +339,28 @@ static void draw() {
             told = true;
             break;
         }
-        uint16_t ctrl = vw(a);
-        last = a;
+        const bool more = a >= kRoomVdp1;       // SF3-PC-Origin: a command beside the memory
+        const uint8_t* at = more ? g_room_vdp1 + (a - kRoomVdp1) : g_vdp1_vram + a;
+        uint16_t ctrl = more ? (uint16_t)(at[0] << 8 | at[1]) : vw(a);
+        last = more ? a - kRoomVdp1 + room_gap() : a;
         if (ctrl & 0x8000) break;
         int jp = ctrl >> 12 & 7;
         if (!(jp & 4)) {
             RecCmd rc;
             rc.addr = a;
             rc.key = a / 32 < g_next_keys.size() ? g_next_keys[a / 32] : 0;
-            for (int i = 0; i < 32; ++i) rc.b[i] = g_vdp1_vram[(a + i) & 0x7FFFF];
+            for (int i = 0; i < 32; ++i) rc.b[i] = more ? at[i] : g_vdp1_vram[(a + i) & 0x7FFFF];
             command(rc.b, a);
             if (rec) rec->cmds.push_back(rc);
             ++n;
         }
-        uint32_t link = (uint32_t)vw(a + 2) * 8 & 0x7FFFF;
+        uint32_t link = (uint32_t)(more ? at[2] << 8 | at[3] : vw(a + 2)) * 8 & 0x7FFFF;
         switch (jp & 3) {
-        case 0: a += 0x20; break;
+        case 0: a = room_next(a); break;
         case 1: a = link; break;
         case 2: ret = a + 0x20; a = link; break;
-        case 3: a = ret; break;
+        case 3: a = ret & 0x7FFFF; break;
         }
-        a &= 0x7FFFF;
     }
     g_next_keys.clear();
     g_reg[LOPR] = (uint16_t)(last >> 3);

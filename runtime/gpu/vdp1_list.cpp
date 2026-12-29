@@ -2,6 +2,7 @@
 #include "vdp1.h"
 #include "saturn.h"
 #include "text.h"
+#include "room.h"
 #include <algorithm>
 #include <cstring>
 #include <mutex>
@@ -61,31 +62,32 @@ void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram) {
     p.vram = std::make_shared<std::vector<uint8_t>>(vram, vram + 0x80000);
     const uint8_t* m = p.vram->data();
     auto w = [&](uint32_t a) { a &= 0x7FFFE; return (uint16_t)(m[a] << 8 | m[a + 1]); };
-    auto coord = [&](uint32_t a) { return (int32_t)((uint32_t)w(a) << 19) >> 19; };
+    auto k = [&](uint32_t a) { return a < kRoomVdp1 ? w(a) : (uint16_t)(g_room_vdp1[a - kRoomVdp1] << 8 | g_room_vdp1[a - kRoomVdp1 + 1]); };      // a command's
+    auto coord = [&](uint32_t a) { return (int32_t)((uint32_t)k(a) << 19) >> 19; };
     uint32_t at = 0, back = ~0u;
     for (int n = 0; n < 16384; ++n) {
-        uint16_t ctrl = w(at);
+        uint16_t ctrl = k(at);
         if (ctrl & 0x8000) break;
-        uint32_t link = (uint32_t)w(at + 2) << 3, next = at + 0x20;
+        uint32_t link = (uint32_t)k(at + 2) << 3, next = room_next(at);
         int jump = ctrl >> 12 & 7;
         if (!(jump & 4)) {
             int op = ctrl & 15;
             int x[4], y[4];
             for (int i = 0; i < 4; ++i) { x[i] = coord(at + 0x0C + i * 4); y[i] = coord(at + 0x0E + i * 4); }
-            if (op == 8 || op == 11) { g_state.user[0] = w(at + 0x0C) & 0x3FF; g_state.user[1] = w(at + 0x0E) & 0x1FF; g_state.user[2] = w(at + 0x14) & 0x3FF; g_state.user[3] = w(at + 0x16) & 0x1FF; }
-            else if (op == 9) { g_state.sys[0] = w(at + 0x14) & 0x3FF; g_state.sys[1] = w(at + 0x16) & 0x1FF; }
+            if (op == 8 || op == 11) { g_state.user[0] = k(at + 0x0C) & 0x3FF; g_state.user[1] = k(at + 0x0E) & 0x1FF; g_state.user[2] = k(at + 0x14) & 0x3FF; g_state.user[3] = k(at + 0x16) & 0x1FF; }
+            else if (op == 9) { g_state.sys[0] = k(at + 0x14) & 0x3FF; g_state.sys[1] = k(at + 0x16) & 0x1FF; }
             else if (op == 10) { g_state.local[0] = x[0]; g_state.local[1] = y[0]; }
             else if (op < 8) {
                 Vdp1Shape s{};
-                uint16_t mode = w(at + 4), size = w(at + 10);
+                uint16_t mode = k(at + 4), size = k(at + 10);
                 uint32_t width = (size >> 8 & 0x3F) * 8, height = size & 0xFF;
                 int kind = op == 0 || op == 1 ? 0 : op <= 3 ? 1 : op == 4 ? 2 : 3;
-                s.tex = (uint32_t)w(at + 8) << 3;
+                s.tex = (uint32_t)k(at + 8) << 3;
                 s.size = width | height << 16;
-                s.colour = w(at + 6);
+                s.colour = k(at + 6);
                 s.mode = mode | (uint32_t)kind << 16 | (ctrl >> 4 & 3u) << 20;
                 if (mode & 4) {
-                    uint32_t g = (uint32_t)w(at + 0x1C) << 3;
+                    uint32_t g = (uint32_t)k(at + 0x1C) << 3;
                     s.shade[0] = w(g) | (uint32_t)w(g + 2) << 16; s.shade[1] = w(g + 4) | (uint32_t)w(g + 6) << 16;
                 }
                 if (op == 2 && !(ctrl >> 4 & 3) && (mode & 0x803F) == 8 && width == 16 && height <= 16 && x[1] == x[0] + 15 && x[2] == x[1] && x[3] == x[0]
@@ -139,9 +141,9 @@ void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram) {
         switch (jump & 3) {
         case 1: next = link; break;
         case 2: if (back == ~0u) back = at + 0x20; next = link; break;
-        case 3: if (back != ~0u) { next = back; back = ~0u; } break;
+        case 3: if (back != ~0u) { next = back & 0x7FFFF; back = ~0u; } break;
         }
-        at = next & 0x7FFFF;
+        at = next;
     }
     water_mark(p);
     if (!p.shapes.empty()) {                    // the game clears the picture so: a plate over all of it comes first

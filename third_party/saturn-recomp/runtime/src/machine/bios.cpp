@@ -18,6 +18,7 @@
 // The backup memory (BUP, through 0x06000354/0x06000358) is kept in a file,
 // --save's or one per game in the user's data directory; see the BUP section
 // for what is and is not implemented.
+#include "room.h"
 #include "saturn.h"
 #include "state.h"
 #include <cctype>
@@ -105,6 +106,7 @@ void bios_boot() {
     c.imask = 15;
     c.r[15] = mstack ? mstack : 0x06002000u;
     (void)sstack;
+    room_start();                               // SF3-PC-Origin
 }
 
 // ---- the services ---------------------------------------------------------------------

@@ -11,6 +11,7 @@
 // the order they load (the VBlank count before the pads, which go on from it),
 // so a part this build reads differently is refused rather than read wrong. A dump is written from a
 // copy on a thread of its own, beside the file and renamed over it.
+#include "room.h"
 #include "saturn.h"
 #include "sf3.h"
 #include "state.h"
@@ -34,7 +35,7 @@ static const struct { const char* name; void (*fn)(State&); bool optional; } kPa
     {"sound", sound_state},     {"scsp", scsp_state},       {"tasks", tasks_state},     {"cddrive", cddrive_state, true},
     {"cdfs", cdfs_state, true},   {"clock", clock_state, true}, {"cdpos", cdpos_state, true},
     {"text", text_state, true},                     // SF3-PC-Origin: the translation (text.cpp)
-    {"letters", letters_state, true}, {"cdmore", cdmore_state, true},
+    {"letters", letters_state, true}, {"cdmore", cdmore_state, true}, {"room", room_state, true},
 };
 
 static std::string g_loading_path;
@@ -210,6 +211,7 @@ static const char* take_apart(const std::vector<uint8_t>& bytes, size_t from, Pa
 static void apply(Parts& parts) {
     for (auto& p : kParts) {
         auto it = parts.find(p.name);
+        if (it == parts.end() && p.fn == room_state) room_none();
         if (it == parts.end() && p.optional) continue;
         if (it == parts.end()) state_fail((std::string("no part ") + p.name).c_str());
         State s;
@@ -301,7 +303,7 @@ static int quick_read(const std::string& path, Parts& parts) {
     static const char* const changing[] = {"bios", "smpc", "cdblock", "vdp1", "text", "letters", "cdmore"};      // of no fixed size
     for (auto& p : kParts) {
         auto it = parts.find(p.name);
-        if (it == parts.end() && p.fn == cdmore_state) continue;                       // versions before 1.11.4 had none
+        if (it == parts.end() && (p.fn == cdmore_state || p.fn == room_state)) continue;     // versions before 1.11.4 and 1.15.0 had none
         if (it == parts.end()) return QUICK_OTHER;
         if (std::any_of(std::begin(changing), std::end(changing), [&](const char* c) { return !std::strcmp(c, p.name); })) continue;
         State s;

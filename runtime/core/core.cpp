@@ -4,6 +4,7 @@
 // Copyright (c) 2026 Samuele Voltan, Copyright (c) 2026 Callum Jenkins; see third_party/saturn-recomp/LICENSE:
 // the memory helpers, the checksum and looking up a module.
 #include "saturn/sh2.h"
+#include "room.h"
 #include "saturn.h"
 #include "sf3.h"
 #include "text.h"
@@ -37,6 +38,7 @@ uint32_t sh2_io_read(uint32_t a, int size) {
     if (area == 2) return 0;
     if (area > 2) return sh2_mmio_read(a, size);
     a &= 0x07FFFFFFu;
+    if (a - kRoomAt < kRoomSize) return size == 1 ? g_room_ram[a - kRoomAt] : mem_rd(g_room_ram, a - kRoomAt, size);
     if (a - kLangGlyphs < kLangEnd - kLangGlyphs) return lang_io_read(a, size);
     if (a < 0x06000000u) return sh2_mmio_read(a, size);
     a = 0x06000000u | (a & 0xFFFFFu);
@@ -47,6 +49,7 @@ void sh2_io_write(uint32_t a, uint32_t v, int size) {
     if (area == 2) return;
     if (area > 2) { sh2_mmio_write(a, v, size); return; }
     a &= 0x07FFFFFFu;
+    if (a - kRoomAt < kRoomSize) { mem_wr(g_room_ram, a - kRoomAt, v, size); return; }
     if (a < 0x06000000u) { sh2_mmio_write(a, v, size); return; }
     a = 0x06000000u | (a & 0xFFFFFu);
     size == 1 ? st8(a, v) : size == 2 ? st16(a, v) : st32(a, v);

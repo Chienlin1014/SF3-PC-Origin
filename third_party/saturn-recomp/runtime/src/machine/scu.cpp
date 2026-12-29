@@ -13,6 +13,7 @@
 // factor, or when its start factor comes: VBlank-IN/OUT, sprite draw end),
 // through the ordinary memory functions, so a transfer to a device's
 // registers or from the CD block's data port does what the CPU would.
+#include "room.h"
 #include "saturn.h"
 #include "state.h"
 
@@ -113,7 +114,8 @@ static void dma_run(int lvl) {
             uint32_t cnt = ld32(t), dst = ld32(t + 4), src = ld32(t + 8);
             bool end = src >> 31;
             src &= 0x07FFFFFFu;
-            copy(src, dst, cnt ? cnt : (lvl ? 0x1000 : 0x100000), radd, wadd);
+            if (!room_copy(t, dst, src, cnt))   // SF3-PC-Origin
+                copy(src, dst, cnt ? cnt : (lvl ? 0x1000 : 0x100000), radd, wadd);
             t += 12; ++n;
             if (end || n > 4096) break;
         }
