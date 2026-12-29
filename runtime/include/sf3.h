@@ -29,6 +29,7 @@ void sf3_force_speed(int percent);         // --speed, for headless tests
 void sf3_video_line(int line);              // the raster is at the start of a line of the picture
 extern bool g_sf3_gpu_shots;                // --gpu-shots SCALE: --shot's pictures by our renderer too, gpu-N.png
 extern int g_sf3_gpu_scale, g_sf3_gpu_hide, g_sf3_texture;
+void wide_room();                            // each field: how much of a frame the sides may take (hooks.cpp)
 extern volatile int g_sf3_wide;             // the picture goes on this many dots at each side, of 320 across (--wide DOTS)
 const int kWide16x9 = 54;
 extern bool g_sf3_soft_sprites, g_sf3_no_water, g_sf3_late_memory;

@@ -1150,6 +1150,7 @@ void host_pace(uint64_t now) {
     sf3_repeat_waits(g_speed);
     unit_spells_keep();
     curses_keep();
+    wide_room();
     if (g_cfg.headless) return;
     static LARGE_INTEGER freq;
     static double due;
