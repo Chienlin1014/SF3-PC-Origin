@@ -15,6 +15,7 @@ static const char* const g_first = std::getenv("SF3_ROOM_FIRST");      // for te
 uint32_t g_room_first = g_first ? std::atoi(g_first) : 1506;
 uint8_t g_room_ram[kRoomSize];
 uint8_t g_room_vdp1[kRoomCommands * 32];
+uint32_t g_room_from[kRoomCommands];
 bool g_room_on;
 
 // The table of buffers (its second word is the first of the five looked at) and the most points and commands, in each disc's 1ST.BIN
@@ -62,6 +63,7 @@ bool room_copy(uint32_t entry, uint32_t to, uint32_t from, uint32_t n) {
     if (i >= 12 * (kCommands + kSpare)) return false;
     i /= 12;
     if (i == 0) g_room_on = false;
+    g_room_from[i] = (from & 0x07FFFFFFu) % (36 * (kCommands + kSpare));        // two buffers, taking turns: the same place in both
     if (i < g_room_first || (to & 0x07FFFFFFu) != 0x05C00060u + i * 32 || n > 32) return false;
     for (uint32_t k = 0; k < n; ++k) g_room_vdp1[(i - g_room_first) * 32 + k] = (uint8_t)ld8(from + k);
     g_room_on = true;

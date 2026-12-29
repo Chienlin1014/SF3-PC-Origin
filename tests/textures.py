@@ -1,22 +1,23 @@
-"""The setting 貼圖 (3D models' textures: --texture 0 the original's, 1 smooth, 2 redrawn):  python -X utf8 tests/textures.py [OLD.exe]
-On every disc an attack scene, a map and a town or menu: 0 gives the same pictures as version 1.9.0 (build/native/native190.exe),
-1 and 2 change them only where the game's own lists have faces of 3D models and nothing flat in front, and two runs agree."""
+"""The setting 貼圖 (textures of 3D models and of the ground in perspective: --texture 0 the original's, 1 smooth, 2 redrawn):  python -X utf8 tests/textures.py [OLD.exe]
+On every disc an attack scene, a map and a town or menu: 0 gives the same pictures as version 1.9.0 (build/native/native190.exe,
+or OLD.exe, or the environment's SF3_OLD), 1 and 2 change them only where the game's own lists have faces of 3D models or the rotation
+screen shows, with nothing flat in front, never in a menu (its rotation screen is flat), and two runs agree."""
 import os, shutil, struct, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace('\\', '/')
 D = open(R + '/build/discs.txt', encoding='utf8').read().strip()
-OLD = sys.argv[1] if len(sys.argv) > 1 else R + '/build/native/native190.exe'
+OLD = sys.argv[1] if len(sys.argv) > 1 else os.environ.get('SF3_OLD', R + '/build/native/native190.exe')
 T = tempfile.mkdtemp(prefix='sf3tex').replace('\\', '/')
 S = 2                                        # dots of the output for one of the Saturn's
 MASH = ' '.join('%d:C %d:' % (t, t + 6) for t in range(5, 200, 40))
-PRESS = ' '.join('%d:C %d:' % (t, t + 6) for t in (10, 80, 160))
+STRIKE = '40:RIGHT 56: ' + ' '.join('%d:C %d:' % (t, t + 6) for t in (80, 140, 200, 270, 340, 410))
 #        disc, state, keys, field, what
-CASES = [('1', '1m', MASH, 210, 'attack'), ('1', '1m', '', 60, 'map'), ('1', '1c', '', 60, 'town'), ('1', '1w', '', 60, 'menu'),
-         ('2', '2m', MASH, 180, 'attack'), ('2', '2f', '', 10, 'map'), ('2', '2c', '', 60, 'town'), ('2', '2w', '', 60, 'menu'),
-         ('3', 'hA', PRESS, 270, 'attack'), ('3', 'gr', '', 60, 'map'), ('3', 'h', '', 60, 'town'), ('3', '3w', '', 60, 'menu'),
-         ('P', 'Ph', MASH, 180, 'attack'), ('P', 'Pg', '', 60, 'map'), ('P', 'Pw', '', 60, 'menu')]
+CASES = [('1', '1m', MASH, 210, 'attack'), ('1', '1m', STRIKE, 520, 'attack'), ('1', '1m', '', 60, 'map'), ('1', '1c', '', 60, 'town'), ('1', '1w', '', 60, 'menu'),
+         ('2', '2m', MASH, 180, 'attack'), ('2', '2m', STRIKE, 520, 'attack'), ('2', '2f', '', 10, 'map'), ('2', '2c', '', 60, 'town'), ('2', '2w', '', 60, 'menu'),
+         ('3', 'gr', STRIKE, 430, 'attack'), ('3', 'gr', '', 60, 'map'), ('3', 'h', '', 60, 'town'), ('3', '3sea', '', 60, 'map'), ('3', '3w', '', 60, 'menu'),
+         ('P', 'Ph', MASH, 180, 'attack'), ('P', 'Ph', STRIKE, 430, 'attack'), ('P', 'Pg', '', 60, 'map'), ('P', 'Pw', '', 60, 'menu')]
 at = lambda st: int(open(R + '/build/st/%s.txt' % st).read())
 
 def run(case, name, exe, opts):
@@ -79,7 +80,7 @@ def places(v, h, w):
     return solid, flat
 
 def check(case, r):
-    g, st, keys, f, what = case; v = at(st); a, n0, n1, n2, again = r; bad = []
+    g, st, keys, f, what = case; v = at(st); a, n0, n1, n2, again, bare = r; bad = []
     if any(x is None for x in r[1:]): return 'NO PICTURE'
     if a is None: bad.append('no picture of the old version')
     elif not np.array_equal(a, n0): bad.append('0 is not the old picture: %d dots' % (a != n0).any(2).sum())
@@ -88,10 +89,13 @@ def check(case, r):
     for k in range(f - 5, f + 1):            # the list on show is one of the last
         s, l = places(open('%s/%s-%d-0/dump-%d.bin' % (T, st, f, v + k), 'rb').read()[:0x80000], h, w)
         solid |= s; flat &= l
-    said = []
+    # where the rotation screen shows: the picture without it differs there, or a few dots off (black on black)
+    turned = np.asarray(Image.fromarray(((bare != n0).any(2) * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(8 * S + 1))) > 0
+    solid |= turned; through = (bare != n0).any(2); flat &= ~(np.asarray(Image.fromarray((through * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(2 * S + 1))) > 0)     # a flat dot half transparent, or a shadow, shows the ground
+    said = ['ground %4.1f%%' % (100 * through.mean())]
     for n, p in ((1, n1), (2, n2)):
         d = (p != n0).any(2); said.append('%d changes %4.1f%%' % (n, 100 * d.mean()))
-        if (d & ~solid).any(): bad.append('%d changes %d dots where no model is' % (n, (d & ~solid).sum()))
+        if (d & ~solid).any(): bad.append('%d changes %d dots where no model or ground is' % (n, (d & ~solid).sum()))
         if (d & flat).any(): bad.append('%d changes %d dots of flat pictures' % (n, (d & flat).sum()))
         if what == 'attack' and d.mean() < 0.05: bad.append('%d changes nothing' % n)
         if what == 'menu' and d.any(): bad.append('%d changes a menu' % n)
@@ -101,7 +105,7 @@ if __name__ == '__main__':
     new = R + '/build/native/native.exe'
     try:
         with ThreadPoolExecutor(6) as e:
-            jobs = [[e.submit(run, c, 'old', OLD, [])] + [e.submit(run, c, n, new, ['--texture', n[0], *(['--dump', ','.join(str(at(c[1]) + k) for k in range(c[3] - 5, c[3] + 1))] if n == '0' else [])]) for n in ('0', '1', '2', '2b')] for c in CASES]
+            jobs = [[e.submit(run, c, 'old', OLD, [])] + [e.submit(run, c, n, new, ['--texture', n[0], *(['--dump', ','.join(str(at(c[1]) + k) for k in range(c[3] - 5, c[3] + 1))] if n == '0' else [])]) for n in ('0', '1', '2', '2b')] + [e.submit(run, c, 'bare', new, ['--gpu-hide', '30'])] for c in CASES]
             said = [check(c, [x.result() for x in j]) for c, j in zip(CASES, jobs)]
     finally: shutil.rmtree(T, ignore_errors=True)
     for c, s in zip(CASES, said): print(c[0], '%-3s %-6s' % (c[1], c[4]), s)

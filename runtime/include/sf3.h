@@ -32,8 +32,11 @@ extern int g_sf3_gpu_scale, g_sf3_gpu_hide, g_sf3_texture;
 void wide_room();                            // each field: how much of a frame the sides may take (hooks.cpp)
 extern volatile int g_sf3_wide;             // the picture goes on this many dots at each side, of 320 across (--wide DOTS)
 const int kWide16x9 = 54;
+extern volatile bool g_sf3_fill;            // attack scenes without their black bars (--fill 1)
+int  sf3_bars();                            // how high each of the bars is in the attack scene going on, or 0 (bars.cpp)
 extern bool g_sf3_soft_sprites, g_sf3_no_water, g_sf3_late_memory;
-void sf3_gpu_shot(const char* path);
+extern bool g_sf3_sixty;                    // --sixty 1: a picture of our own between two of the game's (gpu/between.cpp)
+void sf3_gpu_shot(const char* path);        // null, with --sixty: a field nobody wants a picture of
 bool sf3_present();                         // a field is complete: true if the window draws it on the GPU itself
 void host_fatal(const char* what);
 int sf3_launcher();                         // runtime/native/launcher.cpp: the first window of the player's build

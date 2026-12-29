@@ -12,13 +12,18 @@ struct Vdp1Shape {                              // as in vdp1.hlsl
     float sink[4];                              // with mode's bit 23: the corners' depth under water, 1 all but gone
 };
 struct Vdp1Pass {                               // one framebuffer drawn on: fills, or a command list with its characters
-    int fb = 0;
+    int fb = 0, from = -1;                      // from: starts as a copy of that one
     std::vector<Vdp1Shape> shapes;
+    int top = 0, bottom = 0;                    // an attack scene's: the lines between its black bars; 0, 0: none
+    std::vector<uint32_t> order;                // of a list's shapes: where the game made them (between.cpp)
     std::shared_ptr<std::vector<uint8_t>> vram;
 };
 struct Vdp1Stream { std::deque<Vdp1Pass> passes; bool plain = true; };     // plain: nothing in it the renderer cannot do
 
 void water_mark(Vdp1Pass& p);                    // water.cpp
+void boxes_drawn(const Vdp1Pass& p);             // boxes.cpp: a list is being drawn; VDP2 is as it was made for
+void boxes_loaded();                             // ... a state: what its framebuffers were drawn with is not known
+void bars_mark(Vdp1Pass& p);                     // bars.cpp
 
 // From the chip's emulation, as it happens
 void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram);

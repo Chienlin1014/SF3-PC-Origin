@@ -1,16 +1,18 @@
 #include "renderer.h"
 #include "sf3.h"
 #include "saturn.h"
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
 #include "vdp2_main.h"
+#include "vdp2_smooth.h"
 #include "vdp1_main.h"
 #include "vdp1_smooth.h"
 #define HR(x) do { HRESULT hr_ = (x); if (FAILED(hr_)) { std::fprintf(stderr, "renderer: %s -> %08lX\n", #x, (unsigned long)hr_); return false; } } while (0)
 
-struct FrameCB { int scale, fb_scale, width, height, left, hide, water, side; };
+struct FrameCB { int scale, fb_scale, width, height, left, hide, water, side, texture, ground, pad[2]; };
 
 bool Renderer::buffer(Ptr<ID3D11Buffer>& b, Ptr<ID3D11ShaderResourceView>& v, uint32_t bytes, uint32_t stride) {
     D3D11_BUFFER_DESC d{bytes, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0,
@@ -38,6 +40,7 @@ bool Renderer::open(ID3D11Device* d, ID3D11DeviceContext* c) {
         return d->CreateComputeShader(ours, size, nullptr, &to);
     };
     HR(shader("SF3_VDP2_CSO", g_vdp2_main, sizeof g_vdp2_main, vdp2_));
+    HR(shader("SF3_VDP2_SMOOTH_CSO", g_vdp2_smooth, sizeof g_vdp2_smooth, vdp2_smooth_));
     HR(shader("SF3_VDP1_CSO", g_vdp1_main, sizeof g_vdp1_main, vdp1_));
     HR(shader("SF3_VDP1_SMOOTH_CSO", g_vdp1_smooth, sizeof g_vdp1_smooth, vdp1_smooth_));
     D3D11_BUFFER_DESC b1{16, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
@@ -49,7 +52,7 @@ bool Renderer::open(ID3D11Device* d, ID3D11DeviceContext* c) {
 }
 
 // What a game draws over the whole picture, to clear it, darken it or make it flash, covers the wide one too.
-static void widen(Vdp1Shape& s, int side) {
+void widen(Vdp1Shape& s, int side) {
     int kind = s.mode >> 16 & 15;
     if (kind == 1 && s.a[0] == s.d[0] && s.b[0] == s.c[0] && s.a[1] == s.b[1] && s.c[1] == s.d[1]) {
         // A glow: a small character made as wide as the picture, which moves with somebody. Where it reaches an edge
@@ -71,34 +74,44 @@ static void widen(Vdp1Shape& s, int side) {
     for (auto* p : v) p[0] += p[0] == lo ? -side : side;
 }
 
+bool Renderer::framebuffer(int i, int scale) {
+    D3D11_TEXTURE2D_DESC d{(UINT)(512 * scale), (UINT)(256 * scale), 1, 1, DXGI_FORMAT_R32_UINT, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, 0, 0};
+    HR(dev_->CreateTexture2D(&d, nullptr, &fb_[i]));
+    HR(dev_->CreateUnorderedAccessView(fb_[i].Get(), nullptr, &fb_u_[i]));
+    HR(dev_->CreateTexture2D(&d, nullptr, &fine_[i]));
+    HR(dev_->CreateUnorderedAccessView(fine_[i].Get(), nullptr, &fine_u_[i]));
+    HR(dev_->CreateShaderResourceView(fine_[i].Get(), nullptr, &fine_v_[i]));
+    HR(dev_->CreateShaderResourceView(fb_[i].Get(), nullptr, &fb_v_[i]));
+    const UINT zero[4] = {};
+    ctx_->ClearUnorderedAccessViewUint(fb_u_[i].Get(), zero);
+    ctx_->ClearUnorderedAccessViewUint(fine_u_[i].Get(), zero);
+    return true;
+}
+
 // VDP1's passes onto its two framebuffers, kept at the output's resolution.
 bool Renderer::passes(Vdp1Stream& s, int scale, int side) {
     const int across = 512 / 8, down = 256 / 8;
     if (scale != fb_scale_) {                   // the framebuffers start empty; the next list fills them
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < 3; ++i) {
             fb_[i].Reset(); fb_u_[i].Reset(); fb_v_[i].Reset();
             fine_[i].Reset(); fine_u_[i].Reset(); fine_v_[i].Reset();
-            D3D11_TEXTURE2D_DESC d{(UINT)(512 * scale), (UINT)(256 * scale), 1, 1, DXGI_FORMAT_R32_UINT, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS, 0, 0};
-            HR(dev_->CreateTexture2D(&d, nullptr, &fb_[i]));
-            HR(dev_->CreateUnorderedAccessView(fb_[i].Get(), nullptr, &fb_u_[i]));
-            HR(dev_->CreateTexture2D(&d, nullptr, &fine_[i]));
-            HR(dev_->CreateUnorderedAccessView(fine_[i].Get(), nullptr, &fine_u_[i]));
-            HR(dev_->CreateShaderResourceView(fine_[i].Get(), nullptr, &fine_v_[i]));
-            HR(dev_->CreateShaderResourceView(fb_[i].Get(), nullptr, &fb_v_[i]));
-            const UINT zero[4] = {};
-            ctx_->ClearUnorderedAccessViewUint(fb_u_[i].Get(), zero);
-            ctx_->ClearUnorderedAccessViewUint(fine_u_[i].Get(), zero);
         }
         fb_scale_ = scale;
+        if (!framebuffer(0, scale) || !framebuffer(1, scale)) return false;
     }
     std::vector<uint32_t> list;
     for (Vdp1Pass& p : s.passes) {
+        if (p.from >= 0 && fb_[p.from] && (fb_[p.fb] || framebuffer(p.fb, scale))) { ctx_->CopyResource(fb_[p.fb].Get(), fb_[p.from].Get()); ctx_->CopyResource(fine_[p.fb].Get(), fine_[p.from].Get()); open_[p.fb] = open_[p.from]; }
         if (p.shapes.empty()) continue;
+        if (!fb_[p.fb] && !framebuffer(p.fb, scale)) return false;
+        if (p.vram) open_[p.fb] = fill;
+        if (fill && p.bottom) bars_open(p);
         bool fonts = !font.empty() && letters_.begin(dev_, ctx_, font, scale);
         bins_.resize((size_t)across * down);
         for (auto& b : bins_) b.clear();
         for (uint32_t i = 0; i < p.shapes.size(); ++i) {
-            if (side) widen(p.shapes[i], side);
+            const bool half = p.shapes[i].mode >> 29 & 1;       // of a picture in between: in half dots, and widened already
+            if (side && !half) widen(p.shapes[i], side);
             if (texture == 2 && p.shapes[i].mode >> 27 & 1) p.shapes[i].mode += 1u << 27;
             if (Vdp1Shape& t = p.shapes[i]; t.mode >> 26 & 1) {
                 int at[2], look = (int)t.sink[1];
@@ -112,6 +125,7 @@ bool Renderer::passes(Vdp1Stream& s, int scale, int side) {
             else if (kind != 4 && kind != 0) {
                 x0 = std::min({x0, q.b[0], q.d[0]}); x1 = std::max({x1, q.b[0], q.d[0]}); y0 = std::min({y0, q.b[1], q.d[1]}); y1 = std::max({y1, q.b[1], q.d[1]});
             }
+            if (half) { x0 >>= 1; y0 >>= 1; x1 = (x1 + 1) >> 1; y1 = (y1 + 1) >> 1; }
             if (kind != 4) y1 = std::min(y1, q.sys[1]);
             if (q.mode >> 24 & 1) x0 = -side;
             if (q.mode >> 25 & 1) x1 = q.sys[0] + side;
@@ -160,6 +174,45 @@ bool Renderer::passes(Vdp1Stream& s, int scale, int side) {
     return true;
 }
 
+// Which rotation parameters (1 A, 2 B) show a ground in perspective: those with a coefficient a line for both ways, whose
+// inverse grows evenly down the picture. The game's flat pictures (menus, titles) have a table too, but of 1.000 to
+// 0.998; the ground of a camera that looks almost straight down differs by 5 % from top to bottom.
+static int ground_of(const VideoState& s) {
+    int found = 0;
+    const int h = std::min(s.height, 240);
+    for (int n = 0; n < 2; ++n) {
+        float inv[240]; int first = -1, last = -1;
+        for (int y = 0; y < h; ++y) {
+            inv[y] = 0;
+            auto R = [&](int o) { uint32_t v = s.regs[(size_t)y * kLineWords + o / 4]; return (o & 2) ? v & 0xFFFF : v >> 16; };
+            auto V = [&](uint32_t a) { const uint8_t* p = &s.vram[a & 0x7FFFC]; return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; };
+            uint32_t on = R(0x20), mode = R(0xB0) & 3, ctl = R(0xB4) >> (n * 8);
+            if (!(on & 0x10 && (mode >= 2 || mode == (uint32_t)n)) && !(on & 0x20 && n)) continue;
+            if ((ctl & 1) == 0 || (ctl & 12) || (R(0x22) >> 4 & 1)) continue;      // no table, for one way only, or a mosaic
+            uint32_t t = (((R(0xBC) & 7) << 16 | (R(0xBE) & 0xFFFE)) * 2 & 0x7FF7F) + n * 0x80;
+            double ka = (V(t + 0x54) >> 6) / 1024.0 + (int32_t)(V(t + 0x58) << 6) / 64 / 65536.0 * y;
+            uint32_t i = (R(0xB6) >> (n * 8) & 7) << 16 | ((uint32_t)(int64_t)std::floor(ka) & 0xFFFF), v;
+            bool words = ctl & 2;
+            if (R(0x0E) >> 15) { const uint8_t* p = &s.cram[0x800 | (words ? i * 2 & 0x7FC : i * 4 & 0x7FC)]; v = (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+            else v = V(i * (words ? 2 : 4));
+            if (words && !(i & 1)) v >>= 16;
+            if (words ? v >> 15 & 1 : v >> 31) continue;                    // nothing is shown on this line
+            float k = words ? (int32_t)(v << 17) / 131072 / 1024.0f : (int32_t)(v << 8) / 256 / 65536.0f;
+            if (k <= 0) continue;
+            inv[y] = 1 / k;
+            if (first < 0) first = y;
+            last = y;
+        }
+        // the lines at the horizon may hold anything, so not only all of them are tried but also the lower three quarters
+        for (int i = 0; i < 3 && last - first >= 8; ++i, first += (last - first) / 4) {
+            float a = inv[first], b = inv[last], mid = inv[(first + last) / 2];
+            float want = a + (b - a) * ((first + last) / 2 - first) / (last - first);
+            if (a && std::abs(b - a) > 0.02f * std::max(a, b) && mid && std::abs(mid - want) < 0.25f * std::abs(b - a)) { found |= 1 << n; break; }
+        }
+    }
+    return found;
+}
+
 bool Renderer::draw(VideoState& s, int scale, int left, int right, int hide) {
     int w = (left + s.width + right) * scale, h = s.height * scale;
     if (!passes(s.vdp1, scale, std::min(std::max(left, right), kSide))) return false;
@@ -181,12 +234,12 @@ bool Renderer::draw(VideoState& s, int scale, int left, int right, int hide) {
     }
     ctx_->UpdateSubresource(vram_.Get(), 0, nullptr, s.vram.data(), 0, 0);
     ctx_->UpdateSubresource(cram_.Get(), 0, nullptr, s.cram.data(), 0, 0);
-    ctx_->UpdateSubresource(regs_.Get(), 0, nullptr, s.regs.data(), 0, 0);
+    ctx_->UpdateSubresource(regs_.Get(), 0, nullptr, s.bottom && s.own_sprites && open_[s.shown] ? bars_open(s) : s.regs.data(), 0, 0);
     if (!s.own_sprites) ctx_->UpdateSubresource(sprite_.Get(), 0, nullptr, s.sprite.data(), (UINT)s.sprite_w * 2, 0);
-    FrameCB c{scale, s.own_sprites ? scale : 1, s.width, s.height, left, hide, water, s.own_sprites ? kSide : 0};
+    FrameCB c{scale, s.own_sprites ? scale : 1, s.width, s.height, left, hide, water, s.own_sprites ? kSide : 0, texture, texture ? ground_of(s) : 0};
     ctx_->UpdateSubresource(cb_.Get(), 0, nullptr, &c, 0, 0);
     ID3D11ShaderResourceView* v[5] = {vram_v_.Get(), cram_v_.Get(), regs_v_.Get(), s.own_sprites ? fb_v_[s.shown].Get() : sprite_v_.Get(), s.own_sprites ? fine_v_[s.shown].Get() : nullptr};
-    ctx_->CSSetShader(vdp2_.Get(), nullptr, 0);
+    ctx_->CSSetShader((c.ground ? vdp2_smooth_ : vdp2_).Get(), nullptr, 0);
     ctx_->CSSetShaderResources(0, 5, v);
     ctx_->CSSetUnorderedAccessViews(0, 1, out_uav_.GetAddressOf(), nullptr);
     ctx_->CSSetConstantBuffers(0, 1, cb_.GetAddressOf());

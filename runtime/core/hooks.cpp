@@ -9,6 +9,8 @@
 #include <cstdlib>
 
 volatile int g_sf3_wide;
+volatile bool g_sf3_fill;                           // attack scenes without their black bars (runtime/gpu/bars.cpp)
+static int g_tall;                                  // the dots of one of the bars, while such a scene is shown without them
 
 // A wide picture: SGL leaves out what lies outside the original one, polygon by polygon and object by object.
 static const char* const g_cull = std::getenv("SF3_CULL");     // for tests: another distance than the picture's, and the most commands a frame had
@@ -22,8 +24,9 @@ static int g_margin = kMargin;                      // this goes first: most of 
 static int used() { return (int)ld16(0x060FFC74u) - std::max((int)ld16(0x060FFC88u) - g_most, 0); }
 void wide_room() {                                  // each field: a frame that is done waits for the next one, and its count still stands
     static int most, fields;
+    g_tall = g_sf3_fill ? sf3_bars() : 0;
     const int all = room_most();
-    if (!g_sf3_wide || !all || all != g_most) { if (all) g_most = all; g_room = g_most - 150; g_margin = kMargin; most = fields = 0; return; }
+    if ((!g_sf3_wide && !g_tall) || !all || all != g_most) { if (all) g_most = all; g_room = g_most - 150; g_margin = kMargin; most = fields = 0; return; }
     const int had = used();
     if (had > all - 25) { if (g_margin > 8) g_margin -= 16; else g_room = std::max(g_room - 50, 0); most = fields = 0; return; }
     most = std::max(most, had);
@@ -40,10 +43,25 @@ static int wide() {
     if (!g_sf3_wide) return 0;
     return used() < g_room ? g_sf3_wide + g_margin : 0;
 }
+// Up and down the same goes for the band of an attack scene. SGL's window is the band (r13: its height and the margin below it), and
+// above it there is no margin at all. The test of a corner's height comes after its hook, "out if y >= r13" without a sign,
+// so the answer is given with r13; the height is in MACH there. An object's sphere is made larger by the bar.
+static void taller(SH2Context& c, uint32_t at) {
+    static struct { int more, low; } g_of[2];           // for each CPU: of the model it is at
+    auto& g = g_of[c.cpu & 1];
+    switch (at) {
+    case 0x06015DCEu: g.more = g_tall && used() < g_room ? g_tall + g_margin : 0; g.low = (int)c.r[13] + g.more; break;
+    case 0x06015E14u: case 0x06015E7Cu:
+        if (g.more) { const int y = (int32_t)c.mach + (int16_t)ld16(c.gbr + 150); c.r[13] = y >= -g.more && y < g.low ? ~0u : 0; }
+        break;
+    case 0x0600C9A2u: case 0x0601717Au: if (g_tall && used() < g_room) c.mach += (uint32_t)g_tall; break;
+    }
+}
 bool text_hook(SH2Context& c, uint32_t at);          // text.cpp
 void sh2_hook(SH2Context& c, uint32_t at) {
     if (at >> 24 == 0x0B) { blood_hook(c, at); return; }
     if (text_hook(c, at) || tune_hook(c, at)) return;
+    if (g_sf3_fill) taller(c, at);
     int w = wide();
     if (!w) return;
     switch (at) {

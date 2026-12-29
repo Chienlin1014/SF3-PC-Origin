@@ -46,6 +46,7 @@ bool vdp1_stream_whole(int fb) { std::lock_guard<std::mutex> l(g_mu); return g_w
 void sf3_vdp1_loaded(const uint16_t* fb0, const uint16_t* fb1, const int now[8]) {
     std::copy(now, now + 2, g_state.sys); std::copy(now + 2, now + 6, g_state.user); std::copy(now + 6, now + 8, g_state.local);
     { std::lock_guard<std::mutex> l(g_mu); g_stream.passes.clear(); }
+    boxes_loaded();
     for (int i = 0; i < 2; ++i) {
         const uint16_t* p = i ? fb1 : fb0;
         bool one = true;
@@ -72,6 +73,7 @@ void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram) {
         int jump = ctrl >> 12 & 7;
         if (!(jump & 4)) {
             int op = ctrl & 15;
+            uint32_t slot = (at < kRoomVdp1 ? at - 0x60 : at - kRoomVdp1 + g_room_first * 32) / 32, from = slot < kRoomCommands ? g_room_from[slot] : ~0u;
             int x[4], y[4];
             for (int i = 0; i < 4; ++i) { x[i] = coord(at + 0x0C + i * 4); y[i] = coord(at + 0x0E + i * 4); }
             if (op == 8 || op == 11) { g_state.user[0] = k(at + 0x0C) & 0x3FF; g_state.user[1] = k(at + 0x0E) & 0x1FF; g_state.user[2] = k(at + 0x14) & 0x3FF; g_state.user[3] = k(at + 0x16) & 0x1FF; }
@@ -133,9 +135,9 @@ void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram) {
                         int j = (i + 1) & 3;
                         std::copy(to[i], to[i] + 2, l.a); std::copy(to[j], to[j] + 2, l.b);
                         l.shade[0] = g[i] | g[j] << 16; l.shade[1] = g[j] | g[i] << 16;
-                        p.shapes.push_back(l);
+                        p.shapes.push_back(l); p.order.push_back(from);
                     }
-                } else if (any) p.shapes.push_back(s);
+                } else if (any) { p.shapes.push_back(s); p.order.push_back(from); }
             }
         }
         switch (jump & 3) {
@@ -146,6 +148,8 @@ void sf3_vdp1_draw(int fb, const uint16_t* regs, const uint8_t* vram) {
         at = next;
     }
     water_mark(p);
+    boxes_drawn(p);
+    bars_mark(p);
     if (!p.shapes.empty()) {                    // the game clears the picture so: a plate over all of it comes first
         const Vdp1Shape& s = p.shapes[0];
         bool plate = (s.mode >> 16 & 15) == 0 && (s.mode & 0x547) == 0x40;       // its 0 drawn too, not mixed, no mesh, not clipped

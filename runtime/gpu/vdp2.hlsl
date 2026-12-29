@@ -1,6 +1,7 @@
 // SF3-PC-Origin - the Saturn's VDP2 as a compute shader: every pixel works out its scroll screens, rotation screen,
 // sprite dot, windows, priorities and colour calculation from the chip's registers and memory.
 // Written from the behaviour of the hardware; works at any whole multiple of the original resolution.
+// Compiled twice: with TEXTURE a ground in perspective is drawn smooth (the setting 貼圖), without it dot by dot.
 ByteAddressBuffer vram : register(t0);          // as the bus sees it, big-endian
 ByteAddressBuffer cram : register(t1);
 StructuredBuffer<uint> line_regs : register(t2);// the registers as they were on each line: 72 words of 32 bits a line
@@ -15,6 +16,8 @@ cbuffer Frame : register(b0) {
     int hide;                                   // a bit per layer not drawn, for finding faults
     int water;                                  // the water correction is on
     int side;                                   // dots of the sprite framebuffer before the picture's first
+    int finer;                                  // of the ground: 1 smooth, 2 redrawn
+    int ground;                                 // the rotation parameters that show one in perspective: 1 A, 2 B
 };
 #define LINE_WORDS 72
 static uint LN;                                 // the line whose registers count
@@ -184,7 +187,12 @@ Coeff coefficient(uint which, float ka) {
     }
     return c;
 }
-struct Turn { float2 at; bool clear; bool own_line; uint line_colour; };
+struct Turn {
+    float2 at; bool clear; bool own_line; uint line_colour;
+#ifdef TEXTURE
+    float2 across, down;                        // how far the next dot of the picture is, on the map
+#endif
+};
 Turn rotate(uint which, float2 p) {
     uint t = (((R(0xBC) & 7) << 16 | (R(0xBE) & 0xFFFE)) * 2 & 0x7FF7F) + which * 0x80;
     float xst = fix(V32(t), 29, 65536), yst = fix(V32(t + 4), 29, 65536), zst = fix(V32(t + 8), 29, 65536);
@@ -203,12 +211,23 @@ Turn rotate(uint which, float2 p) {
     Turn o;
     o.clear = false; o.own_line = false; o.line_colour = 0;
     uint ctl = R(0xB4) >> (which * 8);
+#ifdef TEXTURE
+    float steeper = 0;
+#endif
     if (ctl & 1) {
         float ka0 = (float)(V32(t + 0x54) >> 6) / 1024, kv = fix(V32(t + 0x58), 26, 65536), kh = fix(V32(t + 0x5C), 26, 65536);
         float ly = floor(p.y), lx = floor(p.x);
         Coeff c = coefficient(which, ka0 + kv * ly + kh * lx);
-        if (scale > 1 && !c.clear) {            // between the original lines the coefficient goes on evenly
+#ifdef TEXTURE
+        bool next = !c.clear;                   // how far the next line is counts at every size
+#else
+        bool next = scale > 1 && !c.clear;
+#endif
+        if (next) {                             // between the original lines the coefficient goes on evenly
             Coeff b = coefficient(which, ka0 + kv * (ly + 1) + kh * lx);
+#ifdef TEXTURE
+            if (!b.clear) steeper = b.k - c.k;
+#endif
             if (!b.clear && abs(b.k - c.k) < abs(c.k) * 0.5) c.k = lerp(c.k, b.k, p.y - ly);
         }
         o.clear = c.clear; o.line_colour = c.line_colour; o.own_line = ctl >> 4 & 1;
@@ -216,11 +235,24 @@ Turn rotate(uint which, float2 p) {
         if (mode == 0) k = c.k.xx; else if (mode == 1) k.x = c.k; else if (mode == 2) k.y = c.k; else vp.x = c.k;
     }
     o.at = k * (sp + d * p.x) + vp;
+#ifdef TEXTURE
+    o.across = k * d;
+    o.down = k * float2(ma.x * dxst + ma.y * dyst, mb.x * dxst + mb.y * dyst) + steeper * (sp + d * p.x);
+#endif
     return o;
+}
+void place(inout Screen s, uint which, int2 q) {   // a dot of the map, and what is past its edges
+    uint over = R(0x3A) >> (which ? 14 : 10) & 3;
+    int2 area = int2((s.plane & 1) ? 4096 : 2048, (s.plane & 2) ? 4096 : 2048);
+    if (s.bitmap) area = int2(512, s.bmsize ? 512 : 256);
+    bool outside = any(q < 0) || any(q >= area);
+    s.same = !s.bitmap && over == 1 && outside;
+    s.show = !(over == 2 && outside) && !(over == 3 && (any(q < 0) || any(q >= 512)));
+    s.at = q & (area - 1);
 }
 Screen rbg(uint which, bool as_nbg0, float2 at) {
     Screen s = (Screen)0;
-    uint ctl = as_nbg0 ? R(0x28) : R(0x2A) >> 8, over = R(0x3A) >> (which ? 14 : 10) & 3;
+    uint ctl = as_nbg0 ? R(0x28) : R(0x2A) >> 8;
     s.format = ctl >> 4 & 7; s.big = ctl & 1;
     s.pnc = as_nbg0 ? R(0x30) : R(0x38);
     s.plane = R(0x3A) >> (which ? 12 : 8) & 3;
@@ -229,17 +261,72 @@ Screen rbg(uint which, bool as_nbg0, float2 at) {
     s.across = 4;
     s.mapreg = which ? 0x60 : 0x50;
     s.mapofs = R(0x3E) >> (which * 4) & 7;
-    int2 q = (int2)floor(at + 1.0 / 1024);
     s.bitmap = (ctl & 2) != 0; s.bmsize = ctl >> 2 & 1; s.nums = as_nbg0 ? R(0x2C) : R(0x2E);
-    int2 area = int2((s.plane & 1) ? 4096 : 2048, (s.plane & 2) ? 4096 : 2048);
-    if (s.bitmap) area = int2(512, s.bmsize ? 512 : 256);
-    bool outside = any(q < 0) || any(q >= area);
-    s.same = !s.bitmap && over == 1 && outside;
     s.name = R(0xB8 + which * 2);
-    s.show = !(over == 2 && outside) && !(over == 3 && (any(q < 0) || any(q >= 512)));
-    s.at = q & (area - 1);
+    place(s, which, (int2)floor(at + 1.0 / 1024));
     return s;
 }
+
+#ifdef TEXTURE
+#define SHARES
+#include "smooth.hlsli"
+// The ground at a point of the map between its dots: each dot around is looked up by its place there, so characters,
+// pages, flips and what is past the edges come out right. What a dot says of itself goes by the greater part of them.
+Dot ground_at(Screen s, uint which, Turn t) {
+    float2 across = t.across / scale, down = t.down / scale;
+    float wide = length(across), high = length(down), foot = max(wide, high);
+    float far = saturate((foot - 0.7) / 0.4);   // many dots to a pixel: their average, so that nothing sparkles
+    float2 c = t.at - 0.5;
+    int2 base = (int2)floor(c);
+    // the average: 16 places all over the pixel, more of them along its longer way
+    int nx = wide > high * 2 ? 8 : high > wide * 2 ? 2 : 4, ny = 16 / nx;
+    float3 sum = 0, votes = 0;
+    float there = 0, most = 0;
+    Dot o = NONE;
+    [loop] for (int mean = 0; mean < 2; ++mean) {
+        float part = mean ? far : 1 - far;
+        [branch] if (part > 0) {
+            float3 px[16], col = 0;
+            float on[16], share[16], much = 0;
+            uint said[16];
+            int i;
+            [loop] for (i = 0; i < 16; ++i) {
+                int2 q = base + int2(i & 3, i >> 2) - 1;
+                if (mean) q = (int2)floor(t.at + across * (((i % nx) + 0.5) / nx) + down * (((i / nx) + 0.5) / ny));
+                place(s, which, q);
+                Dot d = NONE;
+                [branch] if (s.show && (finer == 2 || mean || ((i + 5) & 10) == 10)) d = fetch(s);     // smooth asks only for the middle four
+                px[i] = d.on ? to_eye((float3)d.rgb / 8) : 0;
+                on[i] = d.on;
+                said[i] = (uint)d.spr | (uint)d.scc << 1 | (uint)d.msb << 2 | d.code << 4;
+            }
+            bool drawn;
+            [branch] if (mean) {
+                [unroll] for (i = 0; i < 16; ++i) { share[i] = on[i]; col += px[i]; much += on[i]; }
+                drawn = much >= 8;
+                col = from_eye(col / max(much, 1));
+            } else {
+                drawn = between(px, on, c - base, finer == 2, foot, col);
+                share = shares;
+                [unroll] for (i = 0; i < 16; ++i) much += share[i];
+            }
+            [branch] if (drawn) {
+                [unroll] for (i = 0; i < 16; ++i) {
+                    float w = share[i] / much * part;
+                    votes += float3(said[i] & 1, said[i] >> 1 & 1, said[i] >> 2 & 1) * w;
+                    if (w > most) { most = w; o.code = said[i] >> 4; }
+                }
+                sum += col * part; there += part;
+            }
+        }
+    }
+    o.on = there >= 0.5;
+    votes *= 2;
+    o.spr = votes.x >= there; o.scc = votes.y >= there; o.msb = votes.z >= there;
+    o.rgb = (uint3)clamp(sum / max(there, 1e-4) * 8 + 0.5, 0, 255);
+    return o;
+}
+#endif
 
 // ---- windows ------------------------------------------------------------------------------------------------
 bool in_window(uint n, float2 p, int hires) {
@@ -248,6 +335,8 @@ bool in_window(uint n, float2 p, int hires) {
     uint t = R(0xD8 + n * 4);
     if (t >> 15) { uint v = V32(((t & 7) << 16 | (R(0xDA + n * 4) & 0xFFFE)) * 2 + (uint)p.y * 4); x0 = v >> 16 & 0x3FF; x1 = v & 0x3FF; if (x0 > x1) return false; }
     int x = (int)floor(p.x), y = (int)floor(p.y);
+    uint box = n ? 0 : line_regs[LN * LINE_WORDS + 2];
+    if (box >> 31) return x >= (int)(box >> 16 & 0x7FFF) - 1024 && x <= (int)(box & 0xFFFF) - 1024 && y >= y0 && y <= y1;     // of a box, put where its frame is (boxes.cpp)
     if (!hires) { x0 >>= 1; x1 >>= 1; }
     if (x0 <= 0) x0 = -1000;                    // a window that reaches the picture's edge goes on to the wide one's
     if (x1 >= width - 1) x1 = 2000;
@@ -428,6 +517,10 @@ void main(uint3 id : SV_DispatchThreadID) {
     if (rmode == 2 && turns[0].clear) which = 1;
     line_low = turns[which].line_colour; line_own = r0 && turns[which].own_line;
 
+#ifdef TEXTURE
+    // behind a sprite dot that lets nothing through the ground need not be fine
+    bool hidden = dot0.sp.rank > (R(0xFC) & 7 | 1) * 8 + 6 && !dot0.sp.calc && !(part & 255) && !(water && sunk);
+#endif
     [loop] for (uint k = 0; k < 5; ++k) {       // the four normal screens, then the rotation screen
         Layer l = (Layer)0;
         Screen s = (Screen)0;
@@ -442,6 +535,12 @@ void main(uint3 id : SV_DispatchThreadID) {
             if (show && r1) { if (!turns[1].clear) s = rbg(1, true, turns[1].at); }
             else if (show) s = nbg(k, at);
         }
+#ifdef TEXTURE
+        uint turned = k == 4 ? which : 1;       // only a rotation screen is four planes across
+        [branch] if (s.across == 4 && (ground >> turned & 1) && !(k == 4 && hidden)) {
+            l = scroll_layer(k, ground_at(s, turned, turns[turned]), k == 4 ? 6 : 5 - k); l.direct = s.format >= 3;
+        } else
+#endif
         [branch] if (s.show) { l = scroll_layer(k, fetch(s), k == 4 ? 6 : 5 - k); l.direct = s.format >= 3; }
         ls[k == 4 ? 1 : 2 + k] = l;
     }

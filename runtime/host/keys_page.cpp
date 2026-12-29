@@ -1,4 +1,5 @@
 #include "keys_page.h"
+#include "pen.h"
 #include "ui.h"
 #include <windows.h>
 #include <wrl/client.h>
@@ -168,141 +169,8 @@ bool keys_pads(const std::vector<PadNow>& pads) {
 }
 
 // ---- drawing -------------------------------------------------------------------------------------------------------
-static const uint32_t kInk = 0xE4EBF3, kDim = 0x9FB6CC, kGold = 0xF2D27A, kPanel = 0x10243A, kBox = 0x182F49, kLine = 0x2F4C6B, kSel = 0x2C5B8A;
-static uint32_t mix(uint32_t a, uint32_t b, float t) {
-    auto c = [&](int s) { return (uint32_t)std::lround((a >> s & 255) * (1 - t) + (b >> s & 255) * t) << s; };
-    return c(16) | c(8) | c(0);
-}
 static uint32_t action_color(int a) { return a == ACT_A ? 0x3FA860 : a == ACT_B ? 0xE2B93B : a == ACT_C ? 0x3F82D6 : a == ACT_START ? 0xCC463E : a >= ACT_X && a <= ACT_R ? 0x8E9AA8 : 0x6F8296; }
 
-struct Pen {                                        // everything in units of a page 360 high
-    ID2D1DeviceContext* d;
-    IDWriteFactory* w;
-    float k, ox, oy;                                // pixels to a unit, the page's corner
-    ComPtr<ID2D1SolidColorBrush> b;
-    ComPtr<ID2D1Factory> f;
-    ComPtr<ID2D1StrokeStyle> round;
-    Pen(ID2D1DeviceContext* d_, IDWriteFactory* w_, float k_, float ox_, float oy_) : d(d_), w(w_), k(k_), ox(ox_), oy(oy_) {
-        d->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), &b);
-        d->GetFactory(&f);
-        f->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND), nullptr, 0, &round);
-    }
-    ID2D1Brush* ink(uint32_t rgb, float a = 1) { b->SetColor(D2D1::ColorF(rgb, a)); return b.Get(); }
-    D2D1_POINT_2F p(float x, float y) { return {ox + x * k, oy + y * k}; }
-    D2D1_RECT_F r(float x, float y, float w_, float h) { return {ox + x * k, oy + y * k, ox + (x + w_) * k, oy + (y + h) * k}; }
-    float line(float w_) { return std::max(1.f, w_ * k); }
-    void box(float x, float y, float w_, float h, float rad, uint32_t rgb, float a = 1) { d->FillRoundedRectangle(D2D1::RoundedRect(r(x, y, w_, h), rad * k, rad * k), ink(rgb, a)); }
-    void frame(float x, float y, float w_, float h, float rad, uint32_t rgb, float t = 1, float a = 1) { d->DrawRoundedRectangle(D2D1::RoundedRect(r(x, y, w_, h), rad * k, rad * k), ink(rgb, a), line(t)); }
-    void disc(float x, float y, float rad, uint32_t rgb, float a = 1) { d->FillEllipse(D2D1::Ellipse(p(x, y), rad * k, rad * k), ink(rgb, a)); }
-    void ring(float x, float y, float rad, uint32_t rgb, float t = 1, float a = 1) { d->DrawEllipse(D2D1::Ellipse(p(x, y), rad * k, rad * k), ink(rgb, a), line(t)); }
-    void stroke(float x, float y, float x2, float y2, uint32_t rgb, float t) { d->DrawLine(p(x, y), p(x2, y2), ink(rgb), line(t), round.Get()); }
-    ComPtr<ID2D1PathGeometry> path(std::initializer_list<D2D1_POINT_2F> v, bool curves) {      // first point, then corners, or three points for each curve
-        ComPtr<ID2D1PathGeometry> g;
-        ComPtr<ID2D1GeometrySink> s;
-        if (FAILED(f->CreatePathGeometry(&g)) || FAILED(g->Open(&s))) return g;
-        std::vector<D2D1_POINT_2F> q;
-        for (auto& a : v) q.push_back(p(a.x, a.y));
-        s->BeginFigure(q[0], D2D1_FIGURE_BEGIN_FILLED);
-        if (curves) for (size_t i = 1; i + 2 < q.size(); i += 3) s->AddBezier({q[i], q[i + 1], q[i + 2]}); else s->AddLines(q.data() + 1, (UINT32)q.size() - 1);
-        s->EndFigure(D2D1_FIGURE_END_CLOSED);
-        s->Close();
-        return g;
-    }
-    void shape(ID2D1Geometry* g, uint32_t rgb, uint32_t edge, float t) { d->FillGeometry(g, ink(rgb)); if (t > 0) d->DrawGeometry(g, ink(edge), line(t), round.Get()); }
-    ComPtr<IDWriteTextLayout> layout(const std::wstring& s, float size, bool bold, float& width) {
-        ComPtr<IDWriteTextFormat> t;
-        ComPtr<IDWriteTextLayout> l;
-        w->CreateTextFormat(ui_font(), nullptr, bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size * k, ui_locale(), &t);
-        width = 0;
-        if (!t) return l;
-        t->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-        w->CreateTextLayout(s.c_str(), (UINT32)s.size(), t.Get(), 9999, 999, &l);
-        DWRITE_TEXT_METRICS m{};
-        if (l) l->GetMetrics(&m);
-        width = m.widthIncludingTrailingWhitespace / k;
-        return l;
-    }
-    float wide(const std::wstring& s, float size, bool bold = false) { float x; layout(s, size, bold, x); return x; }
-    // centred on the line cy; made smaller where it would not fit. Returns its width.
-    float text(const std::wstring& s, float x, float cy, float room, float size, uint32_t rgb, int align = 0, bool bold = false) {
-        float n;
-        auto l = layout(s, size, bold, n);
-        if (n > room && n > 0) { size = std::max(size * room / n * .99f, size * .5f); l = layout(s, size, bold, n); }
-        if (!l) return 0;
-        DWRITE_TEXT_METRICS m{};
-        l->GetMetrics(&m);
-        const float at = align == 1 ? x + (room - n) / 2 : align == 2 ? x + room - n : x;
-        d->DrawTextLayout({ox + at * k, oy + cy * k - m.height / 2}, l.Get(), ink(rgb), D2D1_DRAW_TEXT_OPTIONS_NONE);
-        return n;
-    }
-    void cross(float cx, float cy, float arm, float half, uint32_t rgb, uint32_t edge, uint32_t lit, int on, float t) {    // a d-pad; on: a bit per direction
-        const float a = arm, h = half;
-        auto g = path({{cx - h, cy - a}, {cx + h, cy - a}, {cx + h, cy - h}, {cx + a, cy - h}, {cx + a, cy + h}, {cx + h, cy + h}, {cx + h, cy + a}, {cx - h, cy + a}, {cx - h, cy + h}, {cx - a, cy + h}, {cx - a, cy - h}, {cx - h, cy - h}}, false);
-        shape(g.Get(), rgb, edge, t);
-        const float l = a - h;
-        if (on & 1) box(cx - h, cy - a, 2 * h, l, h * .25f, lit);
-        if (on & 2) box(cx - h, cy + h, 2 * h, l, h * .25f, lit);
-        if (on & 4) box(cx - a, cy - h, l, 2 * h, h * .25f, lit);
-        if (on & 8) box(cx + h, cy - h, l, 2 * h, h * .25f, lit);
-    }
-};
-
-// What an input looks like, without its key cap: returns the width it needs; draws it when cx is given.
-static float glyph(Pen& p, const PadConf* c, int code, float size, float cx, float cy, float room, uint32_t ink, bool draw) {
-    const float s = size;
-    auto words = [&](const std::wstring& t) { if (draw) p.text(t, cx - room / 2, cy, room, s, ink, 1); return std::min(room, p.wide(t, s)); };
-    if (!c) return words(key_name(code));
-    if (code < 0) return words(L"—");
-    const bool other = c->type == PT_OTHER, sony = c->type >= PT_PS3 && c->type <= PT_EDGE;
-    if (other ? code >= HID_HAT && code < HID_AXIS : code <= PAD_RIGHT) {
-        if (draw) p.cross(cx, cy, s * .62f, s * .22f, mix(kBox, ink, .42f), 0, ink, 1 << (other ? (code - HID_HAT) % 4 : code), 0);
-        return s * 1.3f;
-    }
-    if (other && code < HID_HAT) return words(p.wide(pad_name(PT_OTHER, code), s) <= room ? pad_name(PT_OTHER, code) : std::to_wstring(code + 1));
-    if (other) return words(pad_name(PT_OTHER, code));
-    if (code >= PAD_LS_UP) {                        // a stick with its letter and the way it is pushed
-        const int way = (code - PAD_LS_UP) % 4;
-        const float dx = way == 2 ? -1.f : way == 3 ? 1.f : 0, dy = way == 0 ? -1.f : way == 1 ? 1.f : 0;
-        if (draw) {
-            const float x = cx - s * .45f, ax = cx + s * .72f, h = s * .38f;
-            p.ring(x, cy, s * .58f, ink, s * .1f);
-            p.text(code < PAD_RS_UP ? L"L" : L"R", x - s, cy, 2 * s, s * .78f, ink, 1, true);
-            auto g = p.path({{ax + dx * h, cy + dy * h}, {ax - dx * h * .6f + dy * h, cy - dy * h * .6f + dx * h}, {ax - dx * h * .6f - dy * h, cy - dy * h * .6f - dx * h}}, false);
-            p.shape(g.Get(), ink, 0, 0);
-        }
-        return s * 2.2f;
-    }
-    if (code >= PAD_A && code <= PAD_Y) {           // the four in a lozenge, as printed
-        const float r = s * .62f;
-        if (draw && sony) {
-            static const uint32_t col[4] = {0x8FB4EE, 0xF08A8A, 0xE6A0CF, 0x74D3B4};
-            const uint32_t q = col[code - PAD_A];
-            const float t = s * .15f, a = s * .40f;
-            if (code == PAD_A) { p.stroke(cx - a, cy - a, cx + a, cy + a, q, t); p.stroke(cx - a, cy + a, cx + a, cy - a, q, t); }
-            if (code == PAD_B) p.ring(cx, cy, s * .47f, q, t);
-            if (code == PAD_X) p.frame(cx - a, cy - a, 2 * a, 2 * a, 0, q, t);
-            if (code == PAD_Y) { auto g = p.path({{cx, cy - s * .5f}, {cx + s * .52f, cy + s * .38f}, {cx - s * .52f, cy + s * .38f}}, false); p.d->DrawGeometry(g.Get(), p.ink(q), p.line(t), p.round.Get()); }
-        } else if (draw) {
-            static const uint32_t xb[4] = {0x6CC26B, 0xE0716A, 0x6AA5E8, 0xE8C552};
-            const uint32_t q = c->type == PT_XBOX ? xb[code - PAD_A] : ink;
-            p.ring(cx, cy, r, q, s * .1f);
-            p.text(pad_name(c->type, code), cx - s, cy, 2 * s, s * .85f, q, 1, true);
-        }
-        return s * 1.3f;
-    }
-    if ((code == PAD_L3 || code == PAD_R3) && !sony) {      // the stick itself pressed; Sony has a short name for it
-        const std::wstring t = T(L"按下");
-        const float n = p.wide(t, s * .8f), all = s * 1.35f + n, x = cx - all / 2;
-        if (draw) { p.ring(x + s * .58f, cy, s * .58f, ink, s * .1f); p.text(code == PAD_L3 ? L"L" : L"R", x - s * .42f, cy, 2 * s, s * .78f, ink, 1, true); p.text(t, x + s * 1.35f, cy, n + 1, s * .8f, ink); }
-        return all;
-    }
-    if (c->type == PT_XBOX && code == PAD_START) { if (draw) for (int i = -1; i < 2; ++i) p.stroke(cx - s * .42f, cy + i * s * .3f, cx + s * .42f, cy + i * s * .3f, ink, s * .11f); return s * 1.2f; }
-    if (c->type == PT_XBOX && code == PAD_BACK) {
-        if (draw) { p.frame(cx - s * .5f, cy - s * .42f, s * .64f, s * .54f, s * .08f, ink, s * .1f); p.box(cx - s * .16f, cy - s * .12f, s * .68f, s * .58f, s * .08f, kBox); p.frame(cx - s * .14f, cy - s * .1f, s * .64f, s * .54f, s * .08f, ink, s * .1f); }
-        return s * 1.3f;
-    }
-    return words(pad_name(c->type, code));
-}
 static void cap(Pen& p, const PadConf* c, int code, float x, float y, float w, float h, bool sel, bool lit) {
     const bool empty = c ? code < 0 : code <= 0;
     const float cx = x + w / 2, cy = y + h / 2;
@@ -362,14 +230,6 @@ static void action_label(Pen& p, int a, float x, float cy, float room, bool sel)
     }
     p.text(T(kActionName[a]), x, cy, room, 11, ink);
 }
-static float hint(Pen& p, float x, float cy, const PadConf* c, int code, const wchar_t* key, const std::wstring& what) {       // a small cap and what it does
-    const float s = 7.5f;
-    const float w = key ? p.wide(key, s) + 7 : std::max(13.f, glyph(p, c, code, s, 0, 0, 70, kInk, false) + 6);
-    p.box(x, cy - 6, w, 12, 2.5f, 0x24405F); p.frame(x, cy - 6, w, 12, 2.5f, 0x3D5D80, .6f);
-    if (key) p.text(key, x, cy, w, s, kInk, 1); else glyph(p, c, code, s, x + w / 2, cy, w - 4, kInk, true);
-    return x + w + 4 + p.text(what, x + w + 4, cy, 200, 8.8f, kDim) + 11;
-}
-
 void keys_draw(ID2D1DeviceContext* d, IDWriteFactory* write, float width, float height, const std::wstring& note) {
     const float k = std::min(height / 360, width / 480), W = std::min(width / k, 640.f), H = 360;
     Pen p(d, write, k, (width - W * k) / 2, (height - H * k) / 2);

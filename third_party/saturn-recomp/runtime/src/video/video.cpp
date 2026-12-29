@@ -89,7 +89,7 @@ static void vblank_in(uint64_t now) {
     std::string n = std::to_string(g_vblanks);
     if (listed(g_cfg.dump, n)) dump("", g_vblanks);
     bool shot = listed(g_cfg.shots, n);
-    if (shot && g_sf3_gpu_shots) sf3_gpu_shot((g_cfg.out + "/gpu-" + n + ".png").c_str());
+    if ((shot || g_sf3_sixty) && g_sf3_gpu_shots) sf3_gpu_shot(shot ? (g_cfg.out + "/gpu-" + n + ".png").c_str() : nullptr);
     bool ours = sf3_present();                    // SF3-PC-Origin
     bool compose = shot || (host_wants_frame() && !ours) || movie_on();
     if (vdp1_interp_field(compose) && compose) {

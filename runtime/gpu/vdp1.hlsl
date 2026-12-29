@@ -7,7 +7,7 @@
 struct Shape {
     int2 a, b, c, d;                            // corners in dots: upper left, upper right, lower right, lower left
     uint tex, size;                             // the character's address; its width | height << 16
-    uint mode, colour;                          // CMDPMOD | kind << 16 | flips << 20 | goes on to the left, right << 24 | textures 1 smooth, 2 redrawn << 27; CMDCOLR
+    uint mode, colour;                          // CMDPMOD | kind << 16 | flips << 20 | goes on to the left, right << 24 | textures 1 smooth, 2 redrawn << 27 | corners in half dots << 29; CMDCOLR
     uint2 shade;                                // Gouraud colours a | b << 16, c | d << 16
     int4 clip;                                  // the user's window, both ends in it
     int2 sys;                                   // the system clip's far corner
@@ -79,18 +79,15 @@ int3 split(uint v) { return int3(v & 31, v >> 5 & 31, v >> 10 & 31); }
 uint join(int3 c) { return (uint)c.x | (uint)c.y << 5 | (uint)c.z << 10; }
 
 #ifdef TEXTURE
-// Colours here are 0-31 a channel, with parts; the filters see them as brightness and two differences, which count less
-// as they do for the eye. A colour of the framebuffer has the parts above its 16 bits and the depth: 3, 3 and 2 bits.
-float3 to_eye(float3 c) { float y = dot(c, float3(0.30, 0.59, 0.11)); return float3(y, (c.r - y) * 0.6, (c.b - y) * 0.5); }
-float3 from_eye(float3 e) { float r = e.x + e.y / 0.6, b = e.x + e.z / 0.5; return float3(r, (e.x - 0.30 * r - 0.11 * b) / 0.59, b); }
+#include "smooth.hlsli"
+// A colour of the framebuffer has the parts above its 16 bits and the depth: 3, 3 and 2 bits.
 float3 split_fine(uint v) { return (float3)split(v) + float3(v >> 24 & 7, v >> 27 & 7, (v >> 30) * 2) / 8; }
 uint join_fine(float3 c) {
     uint3 n = (uint3)floor(clamp(c, 0, 31) * float3(8, 8, 4) + 0.5 + 1.0 / 256);
     return n.x >> 3 | (n.y >> 3) << 5 | (n.z >> 2) << 10 | (n.x & 7) << 24 | (n.y & 7) << 27 | (n.z & 3) << 30;
 }
 
-// The colour of a character between its dots, `at` in dots from its corner; false: nothing is drawn there. A transparent
-// dot has no colour but takes its part of the place: the shape's edge is where half of what is around is transparent.
+// The colour of a character between its dots, `at` in dots from its corner; false: nothing is drawn there.
 bool texture_at(Shape s, float2 at, float foot, out float3 col) {
     int2 size = int2(s.size & 0xFFFF, s.size >> 16);
     float2 c = at - 0.5;
@@ -127,57 +124,7 @@ bool texture_at(Shape s, float2 at, float foot, out float3 col) {
         }
     }
     [unroll] for (i = 0; i < 16; ++i) if (!on[i]) px[i] = 0;
-    float3 sum = 0;
-    float much = 0;
-    if (!redraw) {
-        [unroll] for (i = 0; i < 4; ++i) {
-            int k = 5 + (i & 1) + (i >> 1) * 4;
-            float w = ((i & 1) ? f.x : 1 - f.x) * ((i >> 1) ? f.y : 1 - f.y) * on[k];
-            sum += px[k] * w; much += w;
-        }
-        col = from_eye(sum / max(much, 1e-4));
-        return much >= 0.5 - 1.0 / 256;
-    }
-    // Which way the picture runs here: the slopes at the four dots around, squared so that both sides of a thin line agree.
-    float3 g = 0;
-    [unroll] for (i = 0; i < 4; ++i) {
-        int k = 5 + (i & 1) + (i >> 1) * 4;
-        #define P(n) float4(px[n], on[n] * 12)
-        float4 gx = P(k - 3) - P(k - 5) + 2 * (P(k + 1) - P(k - 1)) + P(k + 5) - P(k + 3);
-        float4 gy = P(k + 3) - P(k - 5) + 2 * (P(k + 4) - P(k - 4)) + P(k + 5) - P(k - 3);
-        g += float3(dot(gx, gx), dot(gx, gy), dot(gy, gy)) * ((i & 1) ? f.x : 1 - f.x) * ((i >> 1) ? f.y : 1 - f.y);
-    }
-    float2 turn = float2(g.x - g.z, 2 * g.y);                               // twice the angle of the steepest way
-    float len = length(turn), sure = len / (g.x + g.z + 20);
-    turn = len > 1e-4 ? turn / len : float2(1, 0);
-    // Each dot's share: a narrow bell across the edge, a long one along it. It ends before the 16 dots do.
-    float narrow = lerp(1.5, 2.2, sure), wide = lerp(1.5, 0.35, sure);
-    float share[16];
-    float all = 0;
-    [unroll] for (i = 0; i < 16; ++i) {
-        float2 d = float2((i & 3) - 1, (i >> 2) - 1) - f, e = saturate(1 - d * d / 4);
-        float across = 0.5 * (dot(d, d) + (d.x * d.x - d.y * d.y) * turn.x + 2 * d.x * d.y * turn.y);
-        float w = exp(-across * narrow - (dot(d, d) - across) * wide) * e.x * e.x * e.y * e.y;
-        all += w;
-        share[i] = w * on[i];
-        much += share[i]; sum += px[i] * share[i];
-    }
-    col = 0;
-    if (much < (0.5 - 1.0 / 256) * all) return false;
-    float3 mean = sum / much;
-    // An edge comes out of this as a ramp. It is made steep by asking again only those dots that look like the answer;
-    // where all look much the same nothing changes.
-    float spread = 0;
-    [unroll] for (i = 0; i < 16; ++i) { float3 d = px[i] - mean; spread += dot(d, d) * share[i]; }
-    float same = 1 / (1 + spread / much * (0.18 + 2 * saturate(foot)));
-    [unroll] for (int n = 0; n < 2; ++n) {
-        float3 s2 = 0;
-        float m2 = 0;
-        [unroll] for (i = 0; i < 16; ++i) { float3 d = px[i] - mean; float w = share[i] * exp(-0.5 * dot(d, d) * same); s2 += px[i] * w; m2 += w; }
-        mean = s2 / max(m2, 1e-6);
-    }
-    col = from_eye(mean);
-    return true;
+    return between(px, on, f, redraw, foot, col);
 }
 #endif
 
@@ -272,9 +219,10 @@ void main(uint3 id : SV_DispatchThreadID) {
             if (in_it == (bool)(s.mode >> 9 & 1)) continue;
         }
         if ((s.mode >> 8 & 1) && ((dot_at.x ^ dot_at.y) & 1)) continue;     // mesh
-        float2 a = s.a, h = p - a;
+        const float unit = (s.mode >> 29 & 1) ? 0.5 : 1;                    // a picture in between has them in half dots
+        float2 a = s.a * unit, b = s.b * unit, c = s.c * unit, d = s.d * unit, h = p - a;
         if (kind == 0) {
-            float2 v = float2(s.c - s.a), len = abs(v), q = h * float2(v.x < 0 ? -1 : 1, v.y < 0 ? -1 : 1);
+            float2 v = c - a, len = abs(v), q = h * float2(v.x < 0 ? -1 : 1, v.y < 0 ? -1 : 1);
             if (any(q < -0.5) || any(q >= len + 0.5)) continue;
             if (s.mode >> 26 & 1) {
                 int2 t = (int2)floor((q + 0.5) * scale + 1.0 / 256), cell = (int2)s.sink.xy, low = t - scale;
@@ -287,14 +235,14 @@ void main(uint3 id : SV_DispatchThreadID) {
         }
         float u;
         if (kind == 3) {
-            if (on_line(p, a, s.b, u)) { if (paint(s, 3, u, 0, far(s.b - s.a), 0, now)) part = 0; }
+            if (on_line(p, a, b, u)) { if (paint(s, 3, u, 0, far(b - a), 0, now)) part = 0; }
             continue;
         }
         // The dot at u along the line that joins the two sides, v down them: a + e u + f v + g u v = p
-        float2 e = float2(s.b - s.a), f = float2(s.d - s.a), g = float2(s.a - s.b + s.c - s.d);
-        float lv = max(far(f), far(s.c - s.b));
-        if (abs(cross2(e, f)) + abs(cross2(s.c - s.b, s.c - s.d)) + abs(cross2(e, s.c - s.b)) < 0.5) {    // no area: a line
-            float2 to = far(s.c - s.a) >= max(far(e), far(f)) ? s.c : far(e) >= far(f) ? s.b : s.d;
+        float2 e = float2(s.b - s.a) * unit, f = float2(s.d - s.a) * unit, g = float2(s.a - s.b + s.c - s.d) * unit;
+        float lv = max(far(f), far(c - b));
+        if (abs(cross2(e, f)) + abs(cross2(c - b, c - d)) + abs(cross2(e, c - b)) < 0.5) {    // no area: a line
+            float2 to = far(c - a) >= max(far(e), far(f)) ? c : far(e) >= far(f) ? b : d;
             if (on_line(p, a, to, u)) { if (paint(s, kind, u, u, far(e), lv, now)) part = 0; }
             continue;
         }

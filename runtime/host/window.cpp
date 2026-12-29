@@ -8,6 +8,7 @@
 #include "config.h"
 #include "input.h"
 #include "keys_page.h"
+#include "menu.h"
 #include "sf3.h"
 #include "text.h"
 #include "tune.h"
@@ -22,6 +23,7 @@
 #include <dxgi1_3.h>
 #include <d2d1_1.h>
 #include <dwrite.h>
+#include <iterator>
 #include <wrl/client.h>
 #include <algorithm>
 #include <atomic>
@@ -35,6 +37,7 @@
 #include "display_vs.h"
 #include "display_ps.h"
 #include "renderer.h"
+#include "between.h"
 using Microsoft::WRL::ComPtr;
 
 
@@ -61,6 +64,9 @@ static ComPtr<ID3D11Buffer> g_cb;
 static ComPtr<ID3D11Texture2D> g_tex;
 static ComPtr<ID3D11ShaderResourceView> g_srv;
 static Renderer g_renderer;
+static Between g_between;
+static double g_mid_all, g_mid_worst;           // what the pictures in between take of the CPU, ms
+static int g_mids;
 static ComPtr<ID2D1DeviceContext> g_d2d;
 static ComPtr<IDWriteFactory> g_write;
 static HANDLE g_latency;
@@ -165,11 +171,17 @@ static bool render(VideoState& s, bool again = false) {     // again: the same p
     if (again && (scale != was_scale || (g_conf.wide == was_wide && g_conf.water == was_water))) return true;   // finer shapes need the game to draw them again
     was_scale = scale; was_wide = g_conf.wide; was_water = g_conf.water;
     g_renderer.water = g_conf.water;
+    g_renderer.fill = g_sf3_fill = g_conf.fill != 0;
     g_renderer.texture = g_conf.texture;
     g_clock.begin();
     g_sf3_wide = g_conf.wide ? kWide16x9 : 0;
     int side = g_sf3_wide * s.width / 320;
-    bool ok = g_renderer.draw(s, scale, side, side);
+    static VideoState half;
+    static bool between;
+    if (!g_conf.sixty && between) { g_between.forget(); between = false; }
+    const bool ours = g_conf.sixty && !again && (between = true) && g_between.step(s, std::min(side, kSide), half);
+    if (g_conf.sixty && !again) { g_mid_all += g_between.us / 1000; g_mid_worst = std::max(g_mid_worst, g_between.us / 1000); g_mids += ours; }
+    bool ok = (!ours || g_renderer.keep(s, scale, side)) && g_renderer.draw(ours ? half : s, scale, side, side);
     g_clock.end();
     if (!ok) return false;
     g_srv = g_renderer.picture();
@@ -182,24 +194,15 @@ static bool render(VideoState& s, bool again = false) {     // again: the same p
 static HMENU g_bar;                             // the menu bar; a full screen goes without it
 
 // ---- the menu ----------------------------------------------------------------------------------------
-enum Page { P_MAIN, P_KEYS, P_TUNE, P_UNIT };
-enum MainRow { M_BACK, M_QSAVE, M_QLOAD, M_SPEED_ON, M_SPEED, M_ENEMY, M_SMOOTH, M_VOLUME, M_FULL, M_LANG, M_FONT, M_WINDOW, M_WIDE, M_DETAIL, M_TEXTURE, M_FILTER, M_WATER, M_DEAD, M_TUNE, M_KEYS, M_QUIT, M_ROWS };
-static Page g_page;
-static int g_row;
-static int page_rows() { return g_page == P_MAIN ? (int)M_ROWS : g_page == P_TUNE ? (int)T_ROWS : (int)U_ROWS; }
-static bool g_by_pad;                           // the menu is being used with a controller, which the party window has no use for
-static std::wstring g_osd;
-static ULONGLONG g_osd_until;
 static std::wstring g_status;                   // the bottom line: the GPU, the pads
 
-void osd(const std::wstring& s) { g_osd = s; g_osd_until = GetTickCount64() + 1500; }
 static std::wstring detail_name(int n) { wchar_t s[64]; if (!n) return T(L"自動（配合視窗）"); swprintf(s, 64, n == 1 ? T(L"原始 1×") : L"%d×", n); return s; }
 static std::wstring texture_name(int n) { return n == 2 ? T(L"智慧放大") : n ? T(L"平滑") : T(L"原版"); }
-static std::wstring times(int percent) { wchar_t s[32]; swprintf(s, 32, L"%d.%02d×", percent / 100, percent % 100); return s; }
+static std::wstring sixty_name(int n) { return n ? T(L"每秒 60 張") : T(L"每秒 30 張（原版）"); }
+std::wstring times(int percent) { wchar_t s[32]; swprintf(s, 32, L"%d.%02d×", percent / 100, percent % 100); return s; }
 
-static void window_size();
 static bool g_reshape;                          // the picture's shape was changed in full screen
-static void set_fullscreen(bool on) {
+void set_fullscreen(bool on) {
     static WINDOWPLACEMENT was{sizeof was};
     LONG style = GetWindowLongW(g_wnd, GWL_STYLE);
     if (on) {
@@ -219,56 +222,53 @@ static void set_fullscreen(bool on) {
     g_conf.fullscreen = on;
     if (!on && g_reshape) { g_reshape = false; if (!IsZoomed(g_wnd)) window_size(); }
 }
-static int window_w(int n) { return g_conf.wide ? (240 * n * 16 + 8) / 9 : 320 * n; }
-static void window_size() {
+int window_w(int n) { return g_conf.wide ? (240 * n * 16 + 8) / 9 : 320 * n; }
+void window_size() {
     if (g_conf.fullscreen) return;
     RECT r{0, 0, window_w(g_conf.window), 240 * g_conf.window};
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, TRUE, 0, GetDpiForWindow(g_wnd));
     SetWindowPos(g_wnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
 }
 
-static void wide_toggle() {
+void wide_toggle() {
     g_conf.wide ^= 1;
     if (g_conf.fullscreen) g_reshape = !g_reshape;
     else if (!IsZoomed(g_wnd)) window_size();
     osd(g_conf.wide ? T(L"畫面比例：16:9") : T(L"畫面比例：4:3（原版）"));
 }
 
-static void menu_set(bool open) {
+void menu_set(bool open) {
     if (open == g_menu_open) return;
-    if (open) { g_page = P_MAIN; g_row = 0; ++g_host_paused; }
-    else { g_mask = 0xFFFFFFFFu; config_save(); --g_host_paused; }
-    if (open) g_osd_until = 0;
+    if (open) {
+        POINT p{};
+        GetCursorPos(&p); ScreenToClient(g_wnd, &p);
+        menu_begin(p.x, p.y);
+        note_end();
+        ++g_host_paused;
+    } else { g_mask = 0xFFFFFFFFu; config_save(); --g_host_paused; }
     g_menu_open = open;
 }
-// The speeds the menus offer; one in between, out of settings.ini, moves to the next in the direction pressed
-static const int kSpeeds[] = {100, 110, 120, 130, 140, 150, 175, 200, 250, 300}, kEnemySpeeds[] = {100, 150, 200, 300};
-template <int N> static int speed_step(const int (&list)[N], int v, int d) {
-    if (d > 0) { for (int s : list) if (s > v) return s; return list[N - 1]; }
-    for (int i = N - 1; i >= 0; --i) if (list[i] < v) return list[i];
-    return list[0];
-}
 static std::wstring enemy_name(int v) { return v == 100 ? T(L"關（原版）") : times(v); }
-static void speed_toggle() {
+void speed_toggle() {
     g_conf.speed_on = !g_conf.speed_on;
     if (g_conf.speed_on && g_conf.speed == 100) g_conf.speed = 150;
     osd(g_conf.speed_on ? T(L"倍速 ") + times(g_conf.speed) : T(L"原速"));
 }
 
-static void lang_set(int to) {
+void lang_set(int to) {
     if (!lang_there()) { osd(T(L"找不到 lang 資料夾裡的翻譯檔")); return; }
     g_sf3_lang = g_conf.lang = to;
     osd(to ? T(L"語言：繁體中文（下一句起）") : T(L"語言：日文（下一句起）"));
 }
 // Fonts with the letters of Traditional Chinese that come with Windows, or with Office
 static const struct { const char* face; const wchar_t* name; } kFonts[] = {{"", L"點陣字（原版風格）"}, {"Microsoft JhengHei", L"微軟正黑體"}, {"MingLiU", L"細明體"}, {"DFKai-SB", L"標楷體"}};
-static std::wstring font_name(const std::string& f) {
+std::wstring font_name(const std::string& f) {
     for (auto& k : kFonts) if (f == k.face) return T(k.name);
     wchar_t w[64] = L"";
     MultiByteToWideChar(CP_UTF8, 0, f.c_str(), -1, w, 64);
     return w;
 }
-static void font_step(int d) {
+void font_step(int d) {
     int n = (int)std::size(kFonts), i = 0;
     for (int k = 0; k < n; ++k) if (g_conf.font == kFonts[k].face) i = k;
     do i = (i + n + d) % n; while (i && !font_there(kFonts[i].face));
@@ -288,7 +288,7 @@ static void font_pick() {                       // any font of the computer
 }
 
 // The quick save: the game's side does it at its next safe moment and says how it went.
-static std::wstring quick_time(bool last) {     // when it was made; empty: there is none
+std::wstring quick_time(bool last) {     // when it was made; empty: there is none
     WIN32_FILE_ATTRIBUTE_DATA d;
     FILETIME l;
     SYSTEMTIME t;
@@ -303,180 +303,25 @@ static void quick_say() {
     if (int k = sf3_quick_said()) osd(said[k]);
 }
 
-static void main_change(int row, int d) {
-    switch (row) {
-    case M_SPEED_ON: speed_toggle(); break;
-    case M_SPEED: g_conf.speed = speed_step(kSpeeds, g_conf.speed, d); break;
-    case M_ENEMY: g_conf.enemy_speed = speed_step(kEnemySpeeds, g_conf.enemy_speed, d); break;
-    case M_VOLUME: g_conf.volume = std::clamp(g_conf.volume + d * 5, 0, 100); break;
-    case M_FULL: set_fullscreen(!g_conf.fullscreen); break;
-    case M_WINDOW: g_conf.window = std::clamp(g_conf.window + d, 1, 8); window_size(); break;
-    case M_DETAIL: g_conf.detail = (g_conf.detail + 9 + d) % 9; break;
-    case M_TEXTURE: g_conf.texture = (g_conf.texture + 3 + d) % 3; break;
-    case M_FILTER: g_conf.filter ^= 1; break;
-    case M_WIDE: wide_toggle(); break;
-    case M_LANG: lang_set(!g_conf.lang); break;
-    case M_FONT: font_step(d); break;
-    case M_SMOOTH: g_conf.smooth ^= 1; break;
-    case M_WATER: g_conf.water ^= 1; break;
-    case M_DEAD: g_conf.deadzone = std::clamp(g_conf.deadzone + d * 5, 5, 90); break;
-    }
-}
-static std::wstring main_value(int row) {
-    wchar_t s[64] = L"";
-    switch (row) {
-    case M_QLOAD: { std::wstring t = quick_time(false); return t.empty() ? T(L"（沒有）") : t; }
-    case M_SPEED_ON: return g_conf.speed_on ? T(L"開") : T(L"關");
-    case M_SPEED: return times(g_conf.speed);
-    case M_ENEMY: return enemy_name(g_conf.enemy_speed);
-    case M_VOLUME: swprintf(s, 64, L"%d%%", g_conf.volume); break;
-    case M_FULL: return g_conf.fullscreen ? T(L"開") : T(L"關");
-    case M_WINDOW: swprintf(s, 64, L"%d × %d", window_w(g_conf.window), 240 * g_conf.window); break;
-    case M_WIDE: return g_conf.wide ? L"16:9" : T(L"4:3（原版）");
-    case M_DETAIL: return detail_name(g_conf.detail);
-    case M_TEXTURE: return texture_name(g_conf.texture);
-    case M_LANG: return !lang_there() ? T(L"日文（找不到 lang 資料夾）") : g_conf.lang ? T(L"繁體中文") : T(L"日文（原版）");
-    case M_FONT: return font_name(g_conf.font);
-    case M_SMOOTH: return g_conf.smooth ? T(L"開") : T(L"關（原版）");
-    case M_WATER: return g_conf.water ? T(L"開") : T(L"關（原版畫法）");
-    case M_FILTER: return g_conf.filter ? T(L"柔化") : T(L"清晰點陣");
-    case M_DEAD: swprintf(s, 64, L"%d%%", g_conf.deadzone); break;
-    }
-    return s;
-}
-static const wchar_t* const kMainName[M_ROWS] = {L"繼續遊戲", L"即時存檔", L"即時讀檔", L"倍速（移動、對話、戰場）", L"倍速數值", L"敵方回合加速", L"減少停頓", L"音量", L"全螢幕", L"語言", L"中文字型", L"視窗大小", L"畫面比例", L"內部解析度", L"貼圖（3D 模型）",
-                                                 L"畫面濾鏡", L"水面修正（船底沉入水中）", L"搖桿推多少才動", L"數值與難度…", L"按鍵設定…", L"結束遊戲"};
-
 static PadConf* g_new_pad;                      // the one the note was about, until another is used
 static void guide_open();
+void window_quit() { g_quit = true; }
 // The party's window: the game waits as it does for the menu, which is there again or not when it closes.
 static bool g_party_alone;
-static void party_open(bool alone) {
+void party_open(bool alone) {
     menu_set(true);
     for (int i = 0; i < 100 && !tune_ready(); ++i) Sleep(5);        // until the game has stopped
     if (!tune_ready()) { if (alone) menu_set(false); osd(T(L"進入遊戲後才能調整")); return; }
     g_party_alone = alone;
-    if (alone) g_page = P_MAIN;
+    if (alone) menu_show(TAB_GAME);
     input_clear();
     party_window_open(g_wnd, [] { input_clear(); if (g_party_alone) menu_set(false); });
 }
 
-static int g_repeats;                           // how often in a row the held direction has come again
-static void keys_leave() { g_page = P_MAIN; g_row = M_KEYS; }
-static void menu_nav(int n, const PadConf* by = nullptr) {
-    if (g_page == P_KEYS) { if (keys_nav(n, by)) keys_leave(); return; }
-    int rows = page_rows(), fast = g_repeats > 40 ? 2 : g_repeats > 12 ? 1 : 0;
-    if (n == N_UP) g_row = (g_row + rows - 1) % rows;
-    if (n == N_DOWN) g_row = (g_row + 1) % rows;
-    if (g_page == P_MAIN) {
-        if (n == N_LEFT) main_change(g_row, -1);
-        if (n == N_RIGHT) main_change(g_row, 1);
-        if (n == N_BACK) menu_set(false);
-        if (n == N_OK) {
-            if (g_row == M_BACK) menu_set(false);
-            else if (g_row == M_QSAVE || g_row == M_QLOAD) { sf3_quick(g_row == M_QSAVE ? QUICK_SAVE : QUICK_LOAD); menu_set(false); }
-            else if (g_row == M_KEYS) { g_page = P_KEYS; keys_open(); }
-            else if (g_row == M_TUNE) { g_page = P_TUNE; g_row = 0; }
-            else if (g_row == M_QUIT) g_quit = true;
-            else main_change(g_row, 1);
-        }
-        return;
-    }
-    if (g_page == P_TUNE) {
-        if (n == N_BACK || (n == N_OK && g_row == T_BACK)) { g_page = P_MAIN; g_row = M_TUNE; return; }
-        if (n == N_OK && g_row == T_UNITS) {
-            if (!g_by_pad) party_open(false);
-            else if (tune_ready()) { unit_open(); g_page = P_UNIT; g_row = 0; } else osd(T(L"進入遊戲後才能調整"));
-            return;
-        }
-        bool act = g_row == T_RESET || g_row == T_BACKUPS;          // these are done, not turned
-        if (n == N_LEFT && !act) tune_change(g_row, -1, fast);
-        if (n == N_OK || (n == N_RIGHT && !act)) tune_change(g_row, 1, fast);
-        return;
-    }
-    if (g_page == P_UNIT) {
-        if (n == N_BACK || (n == N_OK && g_row == U_BACK)) { g_page = P_TUNE; g_row = T_UNITS; return; }
-        if (n == N_LEFT && g_row != U_HEAL && g_row != U_FIELD) unit_change(g_row, -1, fast);
-        if (n == N_OK || (n == N_RIGHT && g_row != U_HEAL && g_row != U_FIELD)) unit_change(g_row, 1, fast);
-        return;
-    }
-}
-
-static D2D1_RECT_F g_panel;                     // where the menu was drawn, for the mouse
-static float g_row_h, g_rows_top, g_back_l, g_back_r;     // ... and the arrow that takes from a number
-static void menu_click(float x, float y) {
-    if (x < g_panel.left || x > g_panel.right || y < g_rows_top) return;
-    int r = (int)((y - g_rows_top) / g_row_h);
-    if (r >= page_rows()) return;
-    g_row = r;
-    // on a number, the left arrow takes from it
-    menu_nav((g_page == P_TUNE || g_page == P_UNIT) && x > g_back_l && x < g_back_r ? N_LEFT : N_OK);
-}
-
-static void draw_menu(float w, float h) {
-    ComPtr<ID2D1SolidColorBrush> b;
-    g_d2d->CreateSolidColorBrush(D2D1::ColorF(1, 1, 1), &b);
-    auto text = [&](const std::wstring& s, float x, float y, float cw, float size, uint32_t rgb, int align = 0, bool bold = false) {
-        ComPtr<IDWriteTextFormat> f;
-        g_write->CreateTextFormat(ui_font(), nullptr, bold ? DWRITE_FONT_WEIGHT_BOLD : DWRITE_FONT_WEIGHT_NORMAL,
-                                  DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, ui_locale(), &f);
-        f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
-        f->SetTextAlignment(align == 1 ? DWRITE_TEXT_ALIGNMENT_CENTER : align == 2 ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_LEADING);
-        b->SetColor(D2D1::ColorF(rgb));
-        g_d2d->DrawText(s.c_str(), (UINT32)s.size(), f.Get(), D2D1::RectF(x, y, x + cw, y + size * 1.6f), b.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
-    };
-    auto note = [&] {
-        if (GetTickCount64() >= g_osd_until) return;
-        float s = std::max(14.f, h / 24);
-        s = std::min(s, w / (g_osd.size() + 3.f));          // a long one in a small window
-        b->SetColor(D2D1::ColorF(0, 0, 0, g_menu_open ? .85f : .6f));
-        g_d2d->FillRectangle(D2D1::RectF(s, s * .7f, s * 1.8f + g_osd.size() * s, s * 2.5f), b.Get());
-        text(g_osd, s * 1.4f, s * .8f, w, s, 0xFFFFFF, 0, true);
-    };
-    if (!g_menu_open) { note(); return; }
-    if (g_page == P_KEYS) { b->SetColor(D2D1::ColorF(0, 0, 0, .55f)); g_d2d->FillRectangle(D2D1::RectF(0, 0, w, h), b.Get()); keys_draw(g_d2d.Get(), g_write.Get(), w, h, GetTickCount64() < g_osd_until ? g_osd : L""); return; }
-    b->SetColor(D2D1::ColorF(0, 0, 0, .55f));
-    g_d2d->FillRectangle(D2D1::RectF(0, 0, w, h), b.Get());
-    int rows = page_rows();
-    float rh = std::min(h * .92f / (rows + 3.2f), 46.f), fs = rh * .56f, pw = std::min(w * .96f, rh * (g_page == P_MAIN ? 15.f : 19.f)), ph = rh * (rows + 3.2f);
-    g_panel = D2D1::RectF((w - pw) / 2, (h - ph) / 2, (w + pw) / 2, (h + ph) / 2);
-    g_row_h = rh; g_rows_top = g_panel.top + rh * 1.9f;
-    b->SetColor(D2D1::ColorF(0x10243A, .96f));
-    g_d2d->FillRoundedRectangle(D2D1::RoundedRect(g_panel, 10, 10), b.Get());
-    float x = g_panel.left + rh * .7f, in = pw - rh * 1.4f;
-    const wchar_t* const title[] = {L"SF3-PC-Origin", L"", T(L"數值與難度"), T(L"角色能力")};
-    text(title[g_page], x, g_panel.top + rh * .4f, in, fs * 1.25f, 0xF2D27A, 0, true);
-    for (int r = 0; r < rows; ++r) {
-        float y = g_rows_top + rh * r, ty = y + rh * .06f;
-        bool sel = r == g_row;
-        if (sel) {
-            b->SetColor(D2D1::ColorF(0x2C5B8A));
-            float l = g_panel.left + 6, rr = g_panel.right - 6;
-            g_d2d->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(l, y, rr, y + rh * .95f), 6, 6), b.Get());
-        }
-        uint32_t c = sel ? 0xFFFFFF : 0xD5DEE8;
-        text(g_page == P_MAIN ? T(kMainName[r]) : g_page == P_TUNE ? tune_name(r) : unit_name(r), x, ty, in, fs, c);
-        std::wstring v = g_page == P_MAIN ? main_value(r) : g_page == P_TUNE ? tune_value(r) : unit_value(r);
-        if (sel && !v.empty() && !(g_page == P_MAIN && r == M_QLOAD)) v = L"◀  " + v + L"  ▶";
-        if (!v.empty()) text(v, x, ty, in, fs, sel ? 0xF2D27A : 0x9FB6CC, 2);
-        if (sel) {                                  // where its left arrow is
-            ComPtr<IDWriteTextFormat> f;
-            ComPtr<IDWriteTextLayout> l;
-            DWRITE_TEXT_METRICS m{};
-            g_write->CreateTextFormat(ui_font(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, fs, ui_locale(), &f);
-            if (!v.empty() && SUCCEEDED(g_write->CreateTextLayout(v.c_str(), (UINT32)v.size(), f.Get(), 9999, 99, &l))) l->GetMetrics(&m);
-            g_back_r = x + in - m.width + fs * 1.8f; g_back_l = v.empty() ? g_back_r : g_back_r - fs * 3;
-        }
-    }
-    std::wstring foot = g_page == P_MAIN ? g_status : g_page == P_TUNE ? tune_foot(g_row) : std::wstring(T(L"改的是目前進度，存檔後才會寫進存檔"));
-    text(foot, x, g_panel.bottom - rh * 1.05f, in, fs * .8f, 0x8AA0B6);
-    note();
-}
-
 // ---- the menu bar ------------------------------------------------------------------------------------------
 // Everything a mouse can reach at the top of the window, with the keys that do the same beside it.
-enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE, ID_BLOOD, ID_UI_CHINESE, ID_UI_JAPANESE, ID_GUIDE, ID_CURSE,
-       ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000, ID_ENEMY = 9000, ID_SKILL = 10000, ID_TEXTURE = 11000 };
+enum { ID_MENU = 100, ID_SHOT, ID_SHOTS, ID_DISC, ID_QUIT, ID_SPEED_KEY, ID_FULL, ID_SMOOTH, ID_SHARP, ID_WIDE, ID_NARROW, ID_WATER, ID_SMOOTH_CPU, ID_FACES, ID_TITLES, ID_JAPANESE, ID_CHINESE, ID_BOLD, ID_FONT_OTHER, ID_KEYS, ID_KEYS_DEFAULT, ID_TUNE, ID_PARTY, ID_KEEP, ID_GROWTH, ID_FIX, ID_BACKUPS, ID_QSAVE, ID_QLOAD, ID_QLAST, ID_NONE, ID_BLOOD, ID_UI_CHINESE, ID_UI_JAPANESE, ID_GUIDE, ID_CURSE, ID_FILL,
+       ID_SPEED = 1000, ID_WINDOW = 2000, ID_VOLUME = 3000, ID_DEAD = 4000, ID_DETAIL = 5000, ID_FONT = 900, ID_EXP = 6000, ID_GOLD = 7000, ID_FRIENDS = 8000, ID_ENEMY = 9000, ID_SKILL = 10000, ID_TEXTURE = 11000, ID_SIXTY = 12000 };
 static const PadConf* g_pad_used = &g_conf.xbox;     // the kind of controller whose names the menus and notes give
 static std::vector<PadConf*> g_pads_here;       // the kinds that are connected
 static std::wstring keys_of(int action) {
@@ -495,8 +340,7 @@ static void guide_open() {                      // the guided setup, straight fr
                : std::find(g_pads_here.begin(), g_pads_here.end(), g_pad_used) != g_pads_here.end() ? const_cast<PadConf*>(g_pad_used) : g_pads_here.empty() ? nullptr : g_pads_here[0];
     if (!c) return;
     menu_set(true);
-    g_page = P_KEYS;
-    keys_open(c);
+    menu_show(TAB_KEYS, c);
 }
 static void bar_fill(HMENU m, int which) {
     while (DeleteMenu(m, 0, MF_BYPOSITION)) {}
@@ -556,12 +400,15 @@ static void bar_fill(HMENU m, int which) {
         line();
         for (int v = 0; v <= 8; v = v < 4 ? v + 1 : v + 2) add(ID_DETAIL + v, T(L"內部解析度：") + detail_name(v), g_conf.detail == v, true);
         line();
-        for (int v = 0; v < 3; ++v) add(ID_TEXTURE + v, T(L"3D 模型貼圖：") + texture_name(v), g_conf.texture == v, true);
+        for (int v = 0; v < 3; ++v) add(ID_TEXTURE + v, T(L"3D 模型與地面貼圖：") + texture_name(v), g_conf.texture == v, true);
+        line();
+        for (int v = 0; v < 2; ++v) add(ID_SIXTY + v, T(L"畫面更新：") + sixty_name(v), g_conf.sixty == v, true);
         line();
         add(ID_SMOOTH, T(L"濾鏡：柔化"), g_conf.filter == 1, true);
         add(ID_SHARP, T(L"濾鏡：清晰點陣"), g_conf.filter == 0, true);
         line();
         add(ID_WATER, T(L"水面修正（船底沉入水中）"), g_conf.water == 1);
+        add(ID_FILL, T(L"攻擊畫面填滿（去除上下黑邊）"), g_conf.fill == 1);
         if (faces_there()) add(ID_FACES, T(L"光轉頭像用特典光碟重繪版"), g_conf.faces == 1);
         break;
     case 3:
@@ -637,9 +484,15 @@ static bool disc_is_ours(const std::string& cue);
 static void tune_to(int row, int& v, int to) {
     for (int i = 0; i < 8 && v != to; ++i) tune_change(row, 1, 0);
 }
+void ui_set(int to) {
+    g_ui = g_conf.ui = to;
+    for (int i = 0; i < kBars; ++i) ModifyMenuW(g_bar, (UINT)i, MF_BYPOSITION | MF_POPUP, (UINT_PTR)GetSubMenu(g_bar, i), T(kBarName[i]));
+    if (!g_conf.fullscreen) DrawMenuBar(g_wnd);
+}
 static void bar_command(int id) {
     if (id >= ID_DETAIL && id <= ID_DETAIL + 8) g_conf.detail = id - ID_DETAIL;
     else if (id >= ID_TEXTURE && id <= ID_TEXTURE + 2) g_conf.texture = id - ID_TEXTURE;
+    else if (id == ID_SIXTY || id == ID_SIXTY + 1) g_conf.sixty = id - ID_SIXTY;
     else     if (id >= ID_SPEED && id <= ID_SPEED + 300) {
         int v = id - ID_SPEED;
         g_conf.speed_on = v > 100;
@@ -686,18 +539,17 @@ static void bar_command(int id) {
     case ID_NARROW: if (g_conf.wide) wide_toggle(); break;
     case ID_JAPANESE: case ID_CHINESE: lang_set(id == ID_CHINESE); break;
     case ID_UI_CHINESE: case ID_UI_JAPANESE:
-        g_ui = g_conf.ui = id == ID_UI_JAPANESE;
-        for (int i = 0; i < kBars; ++i) ModifyMenuW(g_bar, (UINT)i, MF_BYPOSITION | MF_POPUP, (UINT_PTR)GetSubMenu(g_bar, i), T(kBarName[i]));
-        DrawMenuBar(g_wnd);
+        ui_set(id == ID_UI_JAPANESE);
         break;
     case ID_BOLD: g_conf.bold ^= 1; break;
     case ID_FONT_OTHER: font_pick(); break;
     case ID_FACES: g_sf3_faces = g_conf.faces ^= 1; osd(T(L"之後讀取的頭像會用") + std::wstring(g_conf.faces ? T(L"特典重繪版") : T(L"原版"))); break;
     case ID_SMOOTH_CPU: g_conf.smooth ^= 1; osd(g_conf.smooth ? T(L"減少停頓：開") : T(L"減少停頓：關")); break;
     case ID_WATER: g_conf.water ^= 1; osd(g_conf.water ? T(L"水面修正：開") : T(L"水面修正：關")); break;
-    case ID_KEYS: menu_set(true); g_page = P_KEYS; keys_open(); break;
+    case ID_FILL: g_conf.fill ^= 1; osd(g_conf.fill ? T(L"攻擊畫面填滿：開") : T(L"攻擊畫面填滿：關")); break;
+    case ID_KEYS: menu_set(true); menu_show(TAB_KEYS); break;
     case ID_GUIDE: guide_open(); break;
-    case ID_TUNE: menu_set(true); g_page = P_TUNE; g_row = 0; break;
+    case ID_TUNE: menu_set(true); menu_show(TAB_TUNE); break;
     case ID_PARTY: party_open(!g_menu_open); break;
     case ID_KEEP: tune_change(T_KEEP, 1, 0); break;
     case ID_GROWTH: tune_change(T_GROWTH, 1, 0); break;
@@ -771,7 +623,7 @@ static bool draw() {
         ID3D11RenderTargetView* none = nullptr;
         g_ctx->OMSetRenderTargets(1, &none, nullptr);
     }
-    if (g_menu_open || GetTickCount64() < g_osd_until) {
+    if (g_menu_open || note_on()) {
         ComPtr<IDXGISurface> surf;
         ComPtr<ID2D1Bitmap1> bmp;
         HR(back.As(&surf));
@@ -780,7 +632,8 @@ static bool draw() {
         HR(g_d2d->CreateBitmapFromDxgiSurface(surf.Get(), &p, &bmp));
         g_d2d->SetTarget(bmp.Get());
         g_d2d->BeginDraw();
-        draw_menu((float)w, (float)h);
+        if (g_menu_open) menu_draw(g_d2d.Get(), g_write.Get(), (float)w, (float)h, g_status);
+        else note_draw(g_d2d.Get(), g_write.Get(), (float)w, (float)h);
         g_d2d->EndDraw();
         g_d2d->SetTarget(nullptr);
     }
@@ -800,11 +653,13 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_INITMENUPOPUP: for (int i = 0; g_bar && i < kBars; ++i) if (GetSubMenu(g_bar, i) == (HMENU)a) bar_fill((HMENU)a, i); return 0;
     case WM_ENTERMENULOOP: input_clear(); g_bar_open = true; ++g_host_paused; return 0;     // the game waits while it is open
     case WM_EXITMENULOOP: g_bar_open = false; --g_host_paused; g_mask = 0xFFFFFFFFu; return 0;
-    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN:
-        g_repeats = 0;
-        if (g_menu_open && g_page == P_KEYS) { bool leave; keys_mouse((float)GET_X_LPARAM(b), (float)GET_Y_LPARAM(b), m == WM_RBUTTONDOWN, leave); if (leave) keys_leave(); }
-        else if (g_menu_open && m == WM_LBUTTONDOWN) menu_click((float)GET_X_LPARAM(b), (float)GET_Y_LPARAM(b));
+    case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_LBUTTONUP: case WM_MOUSEMOVE:
+        if (m == WM_LBUTTONDOWN && g_menu_open) SetCapture(w);              // a slider follows the mouse also outside of it
+        if (m == WM_LBUTTONUP) ReleaseCapture();
+        if (g_menu_open) menu_mouse(m, (float)GET_X_LPARAM(b), (float)GET_Y_LPARAM(b));
         return 0;
+    case WM_MOUSEWHEEL: if (g_menu_open) menu_mouse(m, 0, 0, GET_WHEEL_DELTA_WPARAM(a)); return 0;
+    case WM_CAPTURECHANGED: if (g_menu_open) menu_mouse(WM_LBUTTONUP, 0, 0); return 0;
     case WM_DEVICECHANGE: input_look(); break;
     case WM_SYSKEYDOWN: if (a == VK_RETURN) { set_fullscreen(!g_conf.fullscreen); return 0; } break;
     case WM_SYSCHAR: return 0;
@@ -812,21 +667,8 @@ static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_KEYUP: input_key((int)a, false); return 0;
     case WM_KEYDOWN: {
         int vk = (int)a;
-        if (g_menu_open && g_page == P_KEYS) {
-            if (keys_busy() && b >> 30 & 1) return 0;
-            if (keys_key(vk)) return 0;
-        }
         if (g_menu_open) {
-            g_repeats = b >> 30 & 1 ? g_repeats + 1 : 0;
-            switch (vk) {
-            case VK_UP: menu_nav(N_UP); break;
-            case VK_DOWN: menu_nav(N_DOWN); break;
-            case VK_LEFT: menu_nav(N_LEFT); break;
-            case VK_RIGHT: menu_nav(N_RIGHT); break;
-            case VK_RETURN: if (!(b >> 30 & 1)) menu_nav(N_OK); break;
-            case VK_ESCAPE: if (!(b >> 30 & 1)) menu_nav(N_BACK); return 0;     // not also the action that opens the menu
-            case VK_DELETE: menu_nav(N_CLEAR); break;
-            }
+            if (menu_key(vk, b >> 30 & 1)) return 0;
         } else if (vk == VK_F3 && !(b >> 30 & 1) && std::none_of(&g_conf.key[0][0], &g_conf.key[0][0] + ACT_COUNT * kBinds, [](int k) { return k == VK_F3; })) guide_open();
         if (!(b >> 30 & 1)) input_key(vk, true);        // not the repeats of a key that is held
         return 0;
@@ -848,7 +690,7 @@ static void pads_changed(const std::vector<PadNow>& pads) {
         const int m = c->bind[ACT_MENU][0] >= 0 ? c->bind[ACT_MENU][0] : c->bind[ACT_MENU][1];
         if (first) g_new_pad = c;
         osd(pad_title(*c) + (first ? T(L"：可以用了。按鍵不對請按 F3 依序設定") : m >= 0 ? T(L"　選單：") + pad_name(c->type, m) : T(L"：已連接")));
-        g_osd_until += first ? 6500 : 2000;
+        note_longer(first ? 6500 : 2000);
         if (first) { c->keep = true; if (!g_menu_open) config_save(); }
     }
     for (PadConf* c : g_pads_here) if (c->type != PT_XBOX && std::find(now.begin(), now.end(), c) == now.end()) osd(pad_title(*c) + T(L"：已拔除"));
@@ -859,6 +701,7 @@ static void pads_changed(const std::vector<PadNow>& pads) {
 static void poll_actions() {
     static uint32_t was, was_nav;
     static ULONGLONG repeat;
+    static int repeats;
     const std::vector<PadNow> pads = input_pads();
     uint32_t a = input_actions(pads), nav = 0, edge = a & ~was;
     bool open = g_menu_open;
@@ -868,16 +711,14 @@ static void poll_actions() {
     pads_changed(pads);
     uint32_t pe = nav & ~was_nav;
     if (party_window()) { was_nav = nav; return; }
-    if (open && g_page == P_KEYS && keys_pads(pads)) { was_nav = nav; return; }
+    if (open && menu_on_keys() && keys_pads(pads)) { was_nav = nav; return; }
     if (open) {
         ULONGLONG t = GetTickCount64();
         for (int d = N_UP; d <= N_RIGHT; ++d) {
-            if (pe >> d & 1) { g_repeats = 0; menu_nav(d, by); repeat = t + 400; }
-            else if ((nav >> d & 1) && t >= repeat) { ++g_repeats; menu_nav(d, by); repeat = t + 90; }
+            if (pe >> d & 1) { repeats = 0; menu_nav(d, by); repeat = t + 400; }
+            else if ((nav >> d & 1) && t >= repeat) { menu_nav(d, by, ++repeats); repeat = t + 90; }
         }
-        g_by_pad = true;
-        for (int n = N_OK; n <= N_NEXT; ++n) if ((pe >> n & 1) && (n < N_PREV || g_page == P_KEYS)) { g_repeats = 0; menu_nav(n, by); break; }
-        g_by_pad = false;
+        for (int n = N_OK; n <= N_NEXT; ++n) if (pe >> n & 1) { menu_nav(n, by); break; }
     }
     was_nav = nav;
     if ((edge >> ACT_MENU & 1) && open == g_menu_open) {
@@ -911,7 +752,7 @@ static bool window_open() {
     ShowWindow(g_wnd, SW_SHOW);
     if (full) set_fullscreen(true);
     osd(T(L"選單：") + key_name(g_conf.key[ACT_MENU][0]) + T(L" 或手把 ") + pad_name(PT_XBOX, g_conf.xbox.bind[ACT_MENU][0]));
-    g_osd_until += 2500;
+    note_longer(2500);
     return true;
 }
 
@@ -926,7 +767,8 @@ static void window_thread() {
     ULONGLONG status_at = 0;
     for (;;) {
         MSG m;
-        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) if (!party_window_message(m)) { TranslateMessage(&m); DispatchMessageW(&m); }
+        bool stirred = false;                       // the menu is drawn anew when something has happened, else ten times a second
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) if (stirred = true; !party_window_message(m)) { TranslateMessage(&m); DispatchMessageW(&m); }
         poll_actions();
         quick_say();
         if (GetTickCount64() >= status_at) {
@@ -941,9 +783,12 @@ static void window_thread() {
             std::lock_guard<std::mutex> l(g_lock);
             if (g_have_new) { if (g_own) std::swap(st, g_new_state); else std::swap(f, g_new); g_have_new = false; fresh = true; }
         }
-        if (g_own && (fresh || g_menu_open) ? !render(st, !fresh) : fresh && !upload(f)) { g_failed = true; g_quit = true; return; }
         static ULONGLONG drawn;
-        bool overlay = g_menu_open || GetTickCount64() < g_osd_until + 100;
+        const bool menu = g_menu_open && (menu_redraw() || stirred || GetTickCount64() - drawn > 100);
+        if (g_own && (fresh || menu) ? !render(st, !fresh) : fresh && !upload(f)) { g_failed = true; g_quit = true; return; }
+        static bool noted;                          // once more after the note is gone
+        const bool note = note_on(), overlay = menu || (!g_menu_open && (note || noted));
+        noted = note;
         if (fresh || overlay || GetTickCount64() - drawn > 100) {
             WaitForSingleObjectEx(g_latency, 100, TRUE);
             if (!draw()) { g_failed = true; g_quit = true; return; }
@@ -961,6 +806,8 @@ static void window_thread() {
                     int made = g_made;
                     std::fprintf(stderr, "picture: %d fields made, 600 drawn at %dx%d, %.1f ms apart, %.1f at most; GPU %.2f ms, %.2f at most\n", made - from, g_tex_w, g_tex_h, all / n, worst, g_clock.n ? g_clock.all / g_clock.n : 0, g_clock.worst);
                     g_clock.n = 0; g_clock.all = g_clock.worst = 0;
+                    if (g_mids) std::fprintf(stderr, "picture: %d of them ours, in between or with the ground put back, %.2f ms a field of the CPU, %.2f at most\n", g_mids, g_mid_all / g_mids, g_mid_worst);
+                    g_mids = 0; g_mid_all = g_mid_worst = 0;
                     std::fflush(stderr);
                     n = 0; from = made; worst = all = 0;
                 }
