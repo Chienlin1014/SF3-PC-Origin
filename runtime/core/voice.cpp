@@ -19,12 +19,17 @@ bool cdrom_find(const char* path, uint32_t* fad, uint32_t* size);
 
 static const uint32_t kVoice = 0x060C0100u, kBack = 0x03100100u;               // X039, which begins with a table of jumps; a place of ours to return to (blood.cpp has those before it)
 
+std::vector<uint8_t> first_program() {                                          // 1ST.BIN, which stays at 06004000 all the time; empty: cannot be read
+    uint32_t at, size;
+    std::vector<uint8_t> f, raw(2352);
+    if (!cdrom_find("1ST.BIN", &at, &size)) return f;
+    for (uint32_t i = 0; i < (size + 2047) / 2048; ++i) { if (!cdrom_read_disc(at + i, raw.data())) return {}; f.insert(f.end(), &raw[16], &raw[16] + 2048); }
+    return f;
+}
+
 uint32_t voice_clears() {                                                       // the routine that clears the table; 0: not found
     static const uint8_t code[] = {0xE7, 0x00, 0xE4, 0x13, 0xE6, 0x00, 0xE5, 0xFF, 0x62, 0x33, 0x72, 0x06, 0x61, 0x33, 0x71, 0x04};     // 12 bytes into it
-    uint32_t at, size;
-    if (!cdrom_find("1ST.BIN", &at, &size)) return 0;
-    std::vector<uint8_t> f, raw(2352);
-    for (uint32_t i = 0; i < (size + 2047) / 2048; ++i) { if (!cdrom_read_disc(at + i, raw.data())) return 0; f.insert(f.end(), &raw[16], &raw[16] + 2048); }
+    const std::vector<uint8_t> f = first_program();
     auto it = std::search(f.begin(), f.end(), std::begin(code), std::end(code));
     return it == f.end() || it - f.begin() < 12 ? 0 : 0x06004000u + (uint32_t)(it - f.begin()) - 12;
 }

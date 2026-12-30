@@ -11,6 +11,7 @@ extern int g_sf3_scenario;           // 1 to 3
 uint32_t sf3_at(uint32_t place);           // where this disc has what scenario 3 has there (games/*.json, "memory")
 extern const char* g_sf3_game;        // its name here: sc3jp
 bool sf3_copies_wait();                     // copies to the display chip are due at the next vertical blank
+void sf3_loader_came();                     // a state was loaded: files that stood still in it are read on (loader.cpp)
 bool sf3_disc_waits();                      // ... from memory that the next file would be read or unpacked to
 void sh2_forget();                          // look anew for the converted programs in memory
 void sh2_arrived(uint32_t fad, const uint8_t* data, uint32_t bytes);    // the game has taken that much of a sector from the drive

@@ -23,6 +23,10 @@ void tune_flag(SH2Context& c);                  // a program asks whether the fl
 bool blood_enter(SH2Context& c, uint32_t at);   // blood.cpp: before the instruction, as sh2_enter
 bool blood_hook(SH2Context& c, uint32_t at);    // after it, as sh2_hook
 bool blood_step(SH2Context& c);                 // true: c.pc was one of our own places, and is not now
+std::vector<uint8_t> first_program();           // voice.cpp: 1ST.BIN of the disc
+struct LoaderPlaces { uint32_t entry, begin, back, out, stop; };        // loader.cpp: the game's routine that reads its files on; where it has the next one begun, returns from that, and has nothing to do; its word for "read nothing more"
+LoaderPlaces loader_places();
+bool loader_waits(SH2Context& c, const LoaderPlaces& p);        // at entry and begin: not now
 uint32_t voice_clears();                        // voice.cpp: where the game clears the table of what runs each field
 bool voice_end(SH2Context& c);                  // there: a voice still speaking is stopped first
 bool voice_step(SH2Context& c);                 // as blood_step

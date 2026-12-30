@@ -41,8 +41,10 @@ struct Filter {
 // SF3-PC-Origin: the game keeps up to eight files open and has the drive read ahead in each. On a Saturn it had taken most of
 // that out of the buffer again before the drive had read the rest. This drive is much faster: the 200 sectors filled up with
 // files whose turn had not come, the one being read could not end, and the game waited for good for a sector that was there. So
-// a read of no more than 200 sectors (a film is longer, and is paced by the buffer) has room of its own when they are full.
+// a read of no more than 300 sectors (the largest map or character has 256; a film is longer, and is paced by the buffer) has room
+// of its own when they are full.
 static const int kMore = 8 * kBlocks;
+static const uint32_t kOneFile = 300;
 static Block g_block[kBlocks + kMore];
 static std::vector<int> g_free, g_more;         // of the 200, and of ours
 static void give_back(int b) { (b < kBlocks ? g_free : g_more).push_back(b); }
@@ -183,7 +185,7 @@ static bool filter_pass(const Filter& f, const Block& b) {
 
 static bool deliver_sector() {
     g_is_cdrom = true;
-    const bool ours = g_free.empty() && !g_more.empty() && g_play_end - g_play_start <= (uint32_t)kBlocks;
+    const bool ours = g_free.empty() && !g_more.empty() && g_play_end - g_play_start <= kOneFile;
     if (g_free.empty() && !ours) { g_hirq |= BFUL; return false; }
     std::vector<int>& from = ours ? g_more : g_free;
     int bi = from.back();
@@ -539,11 +541,10 @@ static void command() {
         break;
     }
     case 0x50:                                  // SF3-PC-Origin: "none" only when the drive waits: the game asks for nothing more then
-        answer(status_hi(), (uint16_t)(g_free.empty() && !g_more.empty() && (g_status != ST_PLAY || g_play_end - g_play_start <= (uint32_t)kBlocks) ? 1 : g_free.size()), 0x1800, kBlocks);
+        answer(status_hi(), (uint16_t)(g_free.empty() && !g_more.empty() && (g_status != ST_PLAY || g_play_end - g_play_start <= kOneFile) ? 1 : g_free.size()), 0x1800, kBlocks);
         g_hirq |= CMOK;
         break;
-    case 0x51:                                  // SF3-PC-Origin: none yet while the last file's colours wait to be copied
-        answer(status_hi(), 0, 0, (uint16_t)(f < kParts && !sf3_disc_waits() ? g_part[f].size() : 0)); g_hirq |= CMOK; break;
+    case 0x51: answer(status_hi(), 0, 0, (uint16_t)(f < kParts ? g_part[f].size() : 0)); g_hirq |= CMOK; break;
     case 0x52: {                                // Calculate Actual Size (words)
         g_calcsize = 0;
         for (int b : pick(f, cr2, cr4)) { (void)b; g_calcsize += g_getlen / 2; }
@@ -696,6 +697,7 @@ void cdblock_state(State& s) {
     s.vec(g_free);
     for (auto& p : g_part) s.deq(p);
     if (s.loading) {                            // ours: those no part has, in an order of their own
+        sf3_loader_came();
         std::vector<bool> used(kBlocks + kMore);
         for (auto& p : g_part) for (int b : p) { if (b < 0 || b >= kBlocks + kMore) state_fail("a sector that is not there"); used[b] = true; }
         g_more.clear();

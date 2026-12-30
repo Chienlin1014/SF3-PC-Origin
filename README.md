@@ -117,6 +117,7 @@
   貼圖平滑與智慧放大是 `vdp1.hlsl` 加 `/D TEXTURE` 編的另一份（`SF3_VDP1_SMOOTH_CSO`），地面是 `vdp2.hlsl` 加 `/D TEXTURE`（`SF3_VDP2_SMOOTH_CSO`）；它的顏色是連續值，兩者可差幾個點、每色 2 以內的捨入。
 - `tests/textures.py`：四片的戰鬥、地圖、城鎮與選單：貼圖設為原版時與 1.9.0（`build/native/native190.exe`，或以參數、環境變數 `SF3_OLD` 指定的程式）逐點相同，另外兩種只改到立體模型與有透視的地面（約 30 秒）。
 - 環境變數 `SF3_GPU_TIME=1`：`--gpu-shots` 時印出 VDP2 那一段的繪圖時間（毫秒）。
+- `tests/lightning.py [種子] [程式.exe]`：第一部最終戰，亞羅杭特的閃電打完六名隊員後，畫面要能正常結束（v1.11.2～v1.16.0 會停住，見 `runtime/core/loader.cpp`）。
 - `tests/boxes.py [舊版.exe]`：四片攻擊畫面裡滑入滑出的訊息框，每一格的藍底都要在外框裡；靜止的畫面與開關中的對話框和舊版（預設 `build/native/base.exe`）逐點相同（約 45 秒）。
 - `tests/sixty.py [場景 ...] [--worst N | --torn N]`：補畫的準確度：取遊戲連續三張 A、B、C，用 A 與 C 補出中間一張，和真正的 B 比誤差（對照：直接重複 A），另算實際補畫的圖裡附近兩張都沒有的顏色（破洞、裂縫）；總表在 `build/play/sixty.png`（約 40 秒）。
 - `tests/convert_all.py`：啟動畫面的「全部轉換…」（`runtime/native/launcher.cpp`）：操作真正的程式，結果與逐片轉換逐位元組相同，另含重複、外來與損壞的映像檔、取消、關閉視窗、換片（約兩分鐘，需要 `dist/SF3-PC-Origin`）。

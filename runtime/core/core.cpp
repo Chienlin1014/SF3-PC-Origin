@@ -288,8 +288,8 @@ bool sf3_copies_wait() { return !copies_known() || ld32(g_copies) != 0; }      /
 
 // The same happens at any pace while a fight is loaded: the colours of the ground are listed, and the trees that stand on it
 // are unpacked over them. On the Saturn those had to come from the disc first. Here they are read already, so when it was not
-// yet time for the copy the ground had the trees' dots for colours: black with white spots. So the drive says that nothing has
-// come yet (cdblock.cpp) while a copy waits whose source is in the low work RAM, where files are read to and unpacked.
+// yet time for the copy the ground had the trees' dots for colours: black with white spots. So the game reads no file on
+// (loader.cpp) while a copy waits whose source is in the low work RAM, where files are read to and unpacked.
 bool sf3_disc_waits() {
     static uint64_t since, last;
     if (!copies_known()) return false;
@@ -417,6 +417,7 @@ static const uint32_t g_ask = sf3_at(0x0602A084u) + 0x0C;           // X002's se
 // ---- the dispatcher -----------------------------------------------------------------------------------
 void sh2_run(SH2Context& c) {
     setup();
+    static const LoaderPlaces reads = loader_places();
     static const uint32_t clears = voice_clears(), title = g_sf3_scenario < 3 ? 0x060FD000u : 0x060F6000u;    // X001, which shows the title
     Loaded* last = nullptr;
     uint32_t as_of = g_arrivals;
@@ -432,7 +433,7 @@ void sh2_run(SH2Context& c) {
         }
         if (SH2_UNLIKELY(pc == g_boot) && !first && c.cpu == 0) sh2_program_start(c, pc);
         if (SH2_UNLIKELY(pc == title) && c.cpu == 0 && c.imask < 15 && smpc_reset_waits()) { sh2_sleep(c, pc); continue; }
-        if (c.cpu == 0) { g_trail[g_trail_n & 63][0] = pc; g_trail[g_trail_n++ & 63][1] = c.pr; if (SH2_UNLIKELY(g_sh2_state_due)) sf3_state_point(c); if (SH2_UNLIKELY(g_calls_to != nullptr)) ++g_calls[{pc, c.pr}]; if (SH2_UNLIKELY(pc == g_ask)) tune_flag(c); if (SH2_UNLIKELY(pc == clears) && voice_end(c)) continue; }
+        if (c.cpu == 0) { g_trail[g_trail_n & 63][0] = pc; g_trail[g_trail_n++ & 63][1] = c.pr; if (SH2_UNLIKELY(g_sh2_state_due)) sf3_state_point(c); if (SH2_UNLIKELY(g_calls_to != nullptr)) ++g_calls[{pc, c.pr}]; if (SH2_UNLIKELY(pc == g_ask)) tune_flag(c); if (SH2_UNLIKELY(pc == clears) && voice_end(c)) continue; if (SH2_UNLIKELY(pc == reads.entry || pc == reads.begin) && pc && loader_waits(c, reads)) continue; }
         else {
             g_slave_at = pc;
             g_slave_plain = g_sh2_interp_only || std::find(g_wait.begin(), g_wait.end(), pc) != g_wait.end();
